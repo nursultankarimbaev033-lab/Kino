@@ -47,7 +47,7 @@ nav{background:#ffffff14;backdrop-filter:blur(24px) saturate(180%);-webkit-backd
 nav button{border-radius:30px}
 #bg{position:fixed;inset:0;z-index:-2;background-size:cover;background-position:center;opacity:.55}
 #fx{position:fixed;inset:0;pointer-events:none;z-index:-1;overflow:hidden}
-#fx i{position:absolute;font-style:normal;animation:fall linear infinite;top:-8vh}
+#fx i{position:absolute;display:block;top:-8vh;animation:fall linear infinite}#fx .snow{border-radius:50%;background:#fff}#fx .stars{background:#fff;clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}#fx .bubbles{border-radius:50%;border:1.5px solid #fff;background:#ffffff14}#fx .hearts{border-radius:50%;background:radial-gradient(circle,var(--c2),#0000 70%)}#fx .leaves{border-radius:2px;background:linear-gradient(#0000,#a5b4fc);animation-name:drop}@keyframes drop{to{transform:translateY(115vh)}}
 @keyframes fall{to{transform:translateY(115vh) rotate(360deg)}}
 #banner[hidden]{display:none}
 #banner{margin:0 0 14px;border-radius:24px;padding:22px 18px;min-height:96px;background:linear-gradient(120deg,var(--c1),var(--c2));box-shadow:0 12px 36px #0007;position:relative;overflow:hidden;animation:up .6s both}
@@ -67,48 +67,61 @@ nav button{border-radius:30px}
 select{width:100%;padding:14px;border-radius:18px;background:#1b1730;color:#fff;border:1px solid #ffffff2a;font-size:16px}
 #splash{position:fixed;inset:0;z-index:9;background:radial-gradient(circle at 50% 40%,#241451,#05040a 70%);display:grid;place-content:center;justify-items:center;gap:34px;transition:opacity .5s,transform .5s}
 #splash.gone{opacity:0;transform:scale(1.15);pointer-events:none}
-.logo{width:150px;height:150px;border-radius:40px;display:grid;place-items:center;font-size:80px;background:linear-gradient(135deg,var(--c1),var(--c2));box-shadow:0 0 70px var(--c1);animation:pop 1.1s cubic-bezier(.2,1.6,.4,1) both,bob 1.8s 1.1s ease-in-out infinite}
-@keyframes pop{from{transform:scale(0) rotate(-180deg);filter:blur(20px)}}
-.dots{width:60px;height:60px;position:relative;animation:spin 1.6s linear infinite}
-.dots i{position:absolute;left:24px;top:24px;width:12px;height:12px;border-radius:50%;background:#fff;transform:rotate(calc(var(--n)*60deg)) translateY(-23px);animation:blink 1s calc(var(--n)*.16s) infinite}
-@keyframes blink{50%{opacity:.15;scale:.5}}
+.logo{width:150px;height:150px;border-radius:40px;display:grid;place-items:center;font-size:80px;background:linear-gradient(135deg,var(--c1),var(--c2));box-shadow:0 0 70px var(--c1);animation:pop .8s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes pop{from{transform:scale(.6);opacity:0}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important}#fx{display:none}}
-</style></head><body>
-<div id="splash"><div class="logo">🎁</div><div class="dots"><i style="--n:0"></i><i style="--n:1"></i><i style="--n:2"></i><i style="--n:3"></i><i style="--n:4"></i><i style="--n:5"></i></div><b>Kino va Do'kon</b></div>
+.i{width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.2em;flex:none}
+.i:not(:only-child){margin-right:.4em}
+nav button{display:flex;flex-direction:column;align-items:center;gap:4px}nav button .i{width:21px;height:21px;margin:0}
+.ico .i{width:30px;height:30px;margin:0;color:#c4b5fd}
+.pic .emo{display:grid;place-items:center}.pic .emo .i{width:1em;height:1em;margin:0;stroke-width:1.3;color:#ffffffa0}
+#banner span .i{width:1em;height:1em;margin:0;stroke-width:1.4;opacity:.85}
+.stat{display:block}.warn{color:#fca5a5}
+.logo svg{width:76px;height:76px;fill:#fff;fill-opacity:0;stroke:#fff;stroke-width:3.5;stroke-linejoin:round;stroke-dasharray:110;animation:draw .9s .25s ease-out both,fillin .4s .9s both}
+@keyframes draw{from{stroke-dashoffset:110}to{stroke-dashoffset:0}}@keyframes fillin{to{fill-opacity:1}}
+.bar{width:140px;height:4px;border-radius:4px;background:#ffffff22;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--c1),var(--c2));transform-origin:left;animation:fill 1.8s ease-out both}
+@keyframes fill{from{transform:scaleX(0)}}
+</style></head><body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-film" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18M3 7.5h4M3 12h18M3 16.5h4M17 3v18M17 7.5h4M17 16.5h4"/></symbol><symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol><symbol id="i-cart" viewBox="0 0 24 24"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></symbol><symbol id="i-store" viewBox="0 0 24 24"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M2 7h20"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/></symbol><symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol><symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></symbol><symbol id="i-gem" viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 13L2 9Z"/><path d="M11 3 8 9l4 13 4-13-3-6"/><path d="M2 9h20"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></symbol><symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol><symbol id="i-hex" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></symbol><symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol><symbol id="i-card" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol><symbol id="i-coins" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></symbol><symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol><symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.4-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol><symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol><symbol id="i-award" viewBox="0 0 24 24"><circle cx="12" cy="8" r="6"/><path d="M15.48 12.89 17 22l-5-3-5 3 1.52-9.11"/></symbol><symbol id="i-rotate" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol></svg>
+<div id="splash"><div class="logo"><svg viewBox="0 0 64 64"><path d="M25 17v30l25-15z"/></svg></div><div class="bar"><i></i></div><b>Kino va Do'kon</b></div>
 <div id="bg"></div><div id="fx"></div><div id="view"></div>
 <div class="orb a"></div><div class="orb b"></div>
-<h1>🎬 Kino va Do'kon</h1><p id="hello"></p>
+<h1>Kino va Do'kon</h1><p id="hello"></p>
 <div id="banner"><b></b><small></small><span></span></div>
-<input id="q" placeholder="✨ Kino nomi yoki kodini yozing...">
+<input id="q" placeholder="Kino nomi yoki kodini yozing...">
 <div id="cats"></div>
 <div id="list"></div>
-<nav><button id="tm" class="on">🎬 Kinolar</button><button id="ts">🛒 Do'kon</button><button id="tb">🏪 Bozor</button><button id="tp">👤 Profil</button></nav>
-<div id="sheet"><h3 id="pname"></h3><p id="price"></p><p>💳 Karta:</p><b id="card"></b>
-<input id="target" placeholder="👤 Kimga? @username" maxlength="64">
-<label>📸 Chek rasmi:<input id="file" type="file" accept="image/*"></label>
-<button id="send">✅ Buyurtma berish</button><button id="close" class="ghost">Yopish</button></div>
-<div id="form" class="sheet"><h3>🆕 E'lon berish</h3>
-<select id="lcat"><option value="nft">💠 NFT</option><option value="gift">🎁 Gift</option><option value="username">@ Username</option><option value="other">📦 Boshqa</option></select><input id="ltitle" placeholder="Mahsulot nomi" maxlength="60"><textarea id="linfo" placeholder="Tavsif" maxlength="400"></textarea>
-<input id="lprice" type="number" inputmode="numeric" placeholder="Narxi (so'm)"><label>📷 Rasm:<input id="lfile" type="file" accept="image/*"></label>
+<nav><button id="tm" class="on"><svg class="i"><use href="#i-film"/></svg>Kinolar</button><button id="ts"><svg class="i"><use href="#i-cart"/></svg>Do'kon</button><button id="tb"><svg class="i"><use href="#i-store"/></svg>Bozor</button><button id="tp"><svg class="i"><use href="#i-user"/></svg>Profil</button></nav>
+<div id="sheet"><h3 id="pname"></h3><p id="price"></p><p><svg class="i"><use href="#i-card"/></svg>Karta:</p><b id="card"></b>
+<input id="target" placeholder="Kimga? @username" maxlength="64">
+<label><svg class="i"><use href="#i-camera"/></svg>Chek rasmi:<input id="file" type="file" accept="image/*"></label>
+<button id="send"><svg class="i"><use href="#i-check"/></svg>Buyurtma berish</button><button id="close" class="ghost">Yopish</button></div>
+<div id="form" class="sheet"><h3><svg class="i"><use href="#i-plus"/></svg>E'lon berish</h3>
+<select id="lcat"><option value="nft">NFT</option><option value="gift">Gift</option><option value="username">@ Username</option><option value="other">Boshqa</option></select><input id="ltitle" placeholder="Mahsulot nomi" maxlength="60"><textarea id="linfo" placeholder="Tavsif" maxlength="400"></textarea>
+<input id="lprice" type="number" inputmode="numeric" placeholder="Narxi (so'm)"><label><svg class="i"><use href="#i-image"/></svg>Rasm:<input id="lfile" type="file" accept="image/*"></label>
 <small id="calc">Sotilganda platforma 5% komissiya oladi.</small>
-<button id="publish">🚀 Tekshiruvga yuborish</button><button id="lclose" class="ghost">Yopish</button></div>
+<button id="publish"><svg class="i"><use href="#i-send"/></svg>Tekshiruvga yuborish</button><button id="lclose" class="ghost">Yopish</button></div>
 <div id="load"><div class="ring"></div><p id="step"></p></div>
 <script>
 const tg=window.Telegram&&Telegram.WebApp, $=id=>document.getElementById(id);
 if(tg){tg.ready();tg.expand()}
 let data={movies:[],products:[]}, tab="movies";
 const name=tg?.initDataUnsafe?.user?.first_name||"do'stim";
-const text=`Salom, ${name}! Bugun nima ko'ramiz? 🍿`;
+const text=`Salom, ${name}! Bugun nima ko'ramiz?`;
 let i=0;const chars=[...text];const t=setInterval(()=>{$("hello").textContent=chars.slice(0,++i).join("");if(i>=chars.length)clearInterval(t)},35);
-function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
-function card(ico,title,sub,label,off,act,n){
+const ICONS=new Set(["film","play","cart","store","user","gift","gem","star","box","hex","at","card","camera","check","x","plus","send","search","trash","coins","ban","palette","image","book","award","rotate"]);
+function ico(n){const NS="http://www.w3.org/2000/svg",v=document.createElementNS(NS,"svg"),u=document.createElementNS(NS,"use");v.setAttribute("class","i");u.setAttribute("href","#i-"+n);v.append(u);return v}
+const plain=s=>String(s??"").replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,"").replace(/\s+/g," ").trim();
+function fill(e,t){const m=/^\{(\w+)\}\s?/.exec(t);if(m&&ICONS.has(m[1]))e.replaceChildren(ico(m[1]),t.slice(m[0].length));else e.textContent=t;return e}
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)fill(e,txt);return e}
+function card(k,title,sub,label,off,act,n){
  const c=el("div","card");c.style.animationDelay=Math.min(n,10)*60+"ms";
  const x=el("div","txt");x.append(el("b",null,title),el("small",null,sub));
- const b=el("button",null,label);b.disabled=off;b.onclick=act;c.append(el("div","ico",ico),x,b);return c}
+ const b=el("button",null,label);b.disabled=off;b.onclick=act;const g=el("div","ico");g.append(ico(k));c.append(g,x,b);return c}
  let cat="all";
-function chips(){const box=$("cats");box.hidden=tab!=="market";box.replaceChildren();for(const [k,t] of [["all","Hammasi"],["nft","💠 NFT"],["gift","🎁 Gift"],["username","@ Nom"],["other","📦 Boshqa"]]){const b=el("button",cat===k?"on":"",t);b.onclick=()=>{cat=k;draw()};box.append(b)}}
-const slides=[["Kino olami","Kodni yozing, tomosha qiling","🍿"],["NFT va Giftlar","Bozorda soting va oling","💎"],["Stars va Premium","Do'kon bo'limida","⭐"]];let slide=0;
-function banner(){const [a,b,c]=slides[slide++%slides.length],x=$("banner");x.children[0].textContent=a;x.children[1].textContent=b;x.children[2].textContent=c}
+function chips(){const box=$("cats");box.hidden=tab!=="market";box.replaceChildren();for(const [k,t] of [["all","Hammasi"],["nft","{hex} NFT"],["gift","{gift} Gift"],["username","{at} Nom"],["other","{box} Boshqa"]]){const b=el("button",cat===k?"on":"",t);b.onclick=()=>{cat=k;draw()};box.append(b)}}
+const slides=[["Kino olami","Kodni yozing, tomosha qiling","film"],["NFT va Giftlar","Bozorda soting va oling","gem"],["Stars va Premium","Do'kon bo'limida","star"]];let slide=0;
+function banner(){const [a,b,c]=slides[slide++%slides.length],x=$("banner");x.children[0].textContent=a;x.children[1].textContent=b;x.children[2].replaceChildren(ico(c))}
 function draw(){
  chips();seen.disconnect();$("banner").hidden=tab==="profile";
  const q=$("q").value.toLowerCase().trim(), box=$("list");box.replaceChildren();
@@ -118,13 +131,13 @@ function draw(){
  const items=tab==="movies"?data.movies.filter(m=>(m.code+" "+m.title).toLowerCase().includes(q)):data.products;
  box.className=tab==="movies"&&items.length?"grid":"";
  items.forEach((m,n)=>box.append(tab==="movies"?movie(m,n)
-  :card(m.name.split(" ")[0],m.name.split(" ").slice(1).join(" "),m.price?m.price.toLocaleString("ru")+" so'm":"tez orada","Olish",!m.price,()=>checkout(m),n)));
- if(!items.length)box.append(card("🕵️","Hech narsa topilmadi","Boshqa so'z yozib ko'ring","—",true,null,0))}
+  :card({s:"star",p:"gem",g:"gift"}[m.key[0]]||"box",plain(m.name),m.price?m.price.toLocaleString("ru")+" so'm":"tez orada","Olish",!m.price,()=>checkout(m),n)));
+ if(!items.length)box.append(card("search","Hech narsa topilmadi","Boshqa so'z yozib ko'ring","—",true,null,0))}
 let lottieLoad;
 function needLottie(){return lottieLoad??=new Promise((ok,no)=>{const s=el("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js";s.onload=ok;s.onerror=no;document.head.append(s)})}
 const seen=new IntersectionObserver(list=>list.forEach(e=>e.isIntersecting?e.target.go?.():e.target.stop?.()));
 function art(emoji,photo,anim,src){
- const p=el("div","pic"),f=el("span","emo",emoji);p.append(f);
+ const p=el("div","pic"),f=el("span","emo");f.append(ico(emoji));p.append(f);
  const still=()=>{if(!photo)return;const i=el("img","photo");i.src=photo;i.alt="";i.onerror=()=>i.remove();p.append(i)};
  if(anim==="mp4"||anim==="webm"){const v=el("video");v.muted=v.loop=v.playsInline=true;v.src=src;v.onloadeddata=()=>f.remove();v.onerror=()=>{v.remove();still()};p.go=()=>v.play().catch(()=>{});p.stop=()=>v.pause();p.append(v);seen.observe(p)}
  else if(anim==="webp"){const i=el("img","still emo");i.src=src;i.alt="";i.onload=()=>f.remove();p.append(i)}
@@ -132,26 +145,26 @@ function art(emoji,photo,anim,src){
    try{await needLottie();const r=await fetch(src);const json=await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json();const box=el("div","lot");p.append(box);player=lottie.loadAnimation({container:box,animationData:json,loop:true,autoplay:true});f.remove()}catch{still()}};seen.observe(p)}
  else still();
  return p}
-const movieArt=m=>art("🎬",m.poster,m.anim,`/media/m/${encodeURIComponent(m.code)}?v=${m.v}`);
-const itemArt=x=>art({nft:"💠",gift:"🎁",username:"@"}[x.cat]||"📦","/market/photo/"+x.id,x.anim,`/media/l/${x.id}?v=${x.v}`);
+const movieArt=m=>art("film",m.poster,m.anim,`/media/m/${encodeURIComponent(m.code)}?v=${m.v}`);
+const itemArt=x=>art({nft:"hex",gift:"gift",username:"at"}[x.cat]||"box","/market/photo/"+x.id,x.anim,`/media/l/${x.id}?v=${x.v}`);
 function open_(pic,title,lines,label,off,act){
- const v=$("view"),x=el("button","ghost","✕ Yopish"),b=el("button",null,label);x.onclick=shut;b.disabled=off;b.onclick=()=>{shut();act()};
+ const v=$("view"),x=el("button","ghost","{x} Yopish"),b=el("button",null,label);x.onclick=shut;b.disabled=off;b.onclick=()=>{shut();act()};
  v.replaceChildren(x,pic,el("h2",null,title),el("p",null,lines),b);v.className="show";tg?.HapticFeedback?.impactOccurred("medium")}
 function shut(){$("view").className="";$("view").replaceChildren()}
 function tile(pic,title,subs,label,off,act,n,more){
  const c=el("div","movie");c.style.animationDelay=Math.min(n,10)*60+"ms";
  const t=el("div","txt");t.append(el("b",null,title),...subs.map(s=>el("small",null,s)));
  const b=el("button",null,label);b.style.marginTop="auto";b.disabled=off;b.onclick=act;pic.onclick=more;c.append(pic,t,b);return c}
-function movie(m,n){return tile(movieArt(m),m.title,["Kod: "+m.code,m.info.slice(0,60)],"▶ Ko'rish",false,()=>send("get",m.code),n,
- ()=>open_(movieArt(m),m.title,`Kod: ${m.code}\n\n${m.info}`,"▶ Ko'rish",false,()=>send("get",m.code)))}
+function movie(m,n){return tile(movieArt(m),m.title,["Kod: "+m.code,m.info.slice(0,60)],"{play} Ko'rish",false,()=>send("get",m.code),n,
+ ()=>open_(movieArt(m),m.title,`Kod: ${m.code}\n\n${m.info}`,"{play} Ko'rish",false,()=>send("get",m.code)))}
 let product=null;
 async function post(kind,body){const r=await fetch("/api/"+kind,{method:"POST",body:JSON.stringify({initData:tg?.initData||"",...body})});return r.json()}
-let hide;function toast(msg){clearTimeout(hide);$("step").textContent=msg;$("load").className="show";hide=setTimeout(()=>$("load").className="",1800)}
+let hide;function toast(msg){clearTimeout(hide);$("step").textContent=plain(msg);$("load").className="show";hide=setTimeout(()=>$("load").className="",1800)}
 async function checkout(m){
  try{const j=await post("pay",{value:m.key});if(!j.ok)return toast(j.message);
-  product=m.key;$("target").hidden=false;$("pname").textContent=m.name;$("price").textContent="💰 "+j.price.toLocaleString("ru")+" so'm";$("card").textContent=j.card;
+  product=m.key;$("target").hidden=false;$("pname").textContent=plain(m.name);fill($("price"),"{coins} "+j.price.toLocaleString("ru")+" so'm");$("card").textContent=j.card;
   $("target").value="";$("file").value="";$("sheet").className="show"}
- catch{toast("⚠️ Aloqa xatosi")}}
+ catch{toast("Aloqa xatosi")}}
 async function shrink(file){
  const img=await createImageBitmap(file),k=Math.min(1,1400/Math.max(img.width,img.height)),c=el("canvas");
  c.width=img.width*k;c.height=img.height*k;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
@@ -159,70 +172,72 @@ async function shrink(file){
 let feed=[],me=null,deal=null;
 async function api(a,body={}){const r=await fetch("/market/"+a,{method:"POST",body:JSON.stringify({initData:tg?.initData||"",...body})});return r.json()}
 const sum=n=>n.toLocaleString("ru")+" so'm";
-async function loadFeed(){try{const j=await api("feed");if(!j.ok)return toast(j.message);feed=j.items;if(tab==="market")draw()}catch{toast("⚠️ Aloqa xatosi")}}
-async function loadProfile(){try{const j=await api("profile");if(!j.ok)return toast(j.message);me=j;if(tab==="profile")draw()}catch{toast("⚠️ Aloqa xatosi")}}
+async function loadFeed(){try{const j=await api("feed");if(!j.ok)return toast(j.message);feed=j.items;if(tab==="market")draw()}catch{toast("Aloqa xatosi")}}
+async function loadProfile(){try{const j=await api("profile");if(!j.ok)return toast(j.message);me=j;if(tab==="profile")draw()}catch{toast("Aloqa xatosi")}}
 function drawMarket(box,q){
- box.className="";const add=el("button","wide","➕ Mahsulot sotish");add.onclick=()=>$("form").className="sheet show";box.append(add);
+ box.className="";const add=el("button","wide","{plus} Mahsulot sotish");add.onclick=()=>$("form").className="sheet show";box.append(add);
  const g=el("div","grid");box.append(g);
  feed.filter(x=>(cat==="all"||x.cat===cat)&&x.title.toLowerCase().includes(q)).forEach((x,n)=>{
-  const who=`👤 ${x.seller} · ⭐ ${x.rating.count?x.rating.avg+" ("+x.rating.count+")":"yangi"}`,label=x.mine?"Sizniki":"🛒 Sotib olish";
-  g.append(tile(itemArt(x),x.title,[sum(x.price),who],label,x.mine,()=>buyItem(x),n,()=>open_(itemArt(x),x.title,`💰 ${sum(x.price)}\n${who}\n\n${x.info}`,label,x.mine,()=>buyItem(x))))});
- if(!g.children.length)box.append(el("div","box","🏪 Hozircha e'lon yo'q. Birinchi bo'ling!"))}
+  const who=`${x.seller} · reyting ${x.rating.count?x.rating.avg+" ("+x.rating.count+")":"yangi"}`,label=x.mine?"Sizniki":"{cart} Sotib olish";
+  g.append(tile(itemArt(x),x.title,["{coins} "+sum(x.price),"{user} "+who],label,x.mine,()=>buyItem(x),n,()=>open_(itemArt(x),x.title,`{coins} ${sum(x.price)}\n${who}\n\n${x.info}`,label,x.mine,()=>buyItem(x))))});
+ if(!g.children.length)box.append(el("div","box","{store} Hozircha e'lon yo'q. Birinchi bo'ling!"))}
 async function buyItem(x){try{const j=await api("info",{id:x.id});if(!j.ok)return toast(j.message);
- deal=x.id;product=null;$("pname").textContent=x.title;$("price").textContent="💰 "+sum(j.price);$("card").textContent=j.card;
- $("target").hidden=true;$("file").value="";$("sheet").className="show"}catch{toast("⚠️ Aloqa xatosi")}}
+ deal=x.id;product=null;$("pname").textContent=x.title;fill($("price"),"{coins} "+sum(j.price));$("card").textContent=j.card;
+ $("target").hidden=true;$("file").value="";$("sheet").className="show"}catch{toast("Aloqa xatosi")}}
 const defaults={c1:"#7c3aed",c2:"#ec4899",bg:"#07060f",fx:"snow"};let theme={...defaults};
 try{theme={...theme,...JSON.parse(localStorage.getItem("theme")||"{}")}}catch{}
 function paint(){for(const k of ["c1","c2","bg"])document.documentElement.style.setProperty("--"+k,theme[k]);weather()}
 let current;
-function weather(){if(current===theme.fx)return;current=theme.fx;const set={snow:"❄",stars:"✦",hearts:"💜",bubbles:"○",leaves:"🍂"}[theme.fx];$("fx").replaceChildren();if(!set)return;
- for(let i=0;i<24;i++){const e=el("i",null,set);e.style.cssText=`left:${Math.random()*100}%;font-size:${8+Math.random()*16}px;opacity:${.25+Math.random()*.5};animation-duration:${7+Math.random()*10}s;animation-delay:-${Math.random()*15}s`;$("fx").append(e)}}
+function weather(){if(current===theme.fx)return;current=theme.fx;if(!["snow","stars","hearts","bubbles","leaves"].includes(theme.fx)){$("fx").replaceChildren();return}$("fx").replaceChildren();
+ for(let i=0;i<24;i++){const z=8+Math.random()*16,r=theme.fx==="leaves",e=el("i",theme.fx);e.style.cssText=`left:${Math.random()*100}%;width:${r?1.5:z}px;height:${r?z*3:z}px;opacity:${.25+Math.random()*.5};animation-duration:${7+Math.random()*10}s;animation-delay:-${Math.random()*15}s`;$("fx").append(e)}}
 function wall(){let u="";try{u=localStorage.getItem("wall")||""}catch{}$("bg").style.backgroundImage=u?`url("${u}")`:""}
 function keep(){paint();try{localStorage.setItem("theme",JSON.stringify(theme))}catch{}}
 paint();
-const states={pending:"⏳ tekshiruvda",active:"✅ sotuvda",reserved:"🤝 band",sold:"💰 sotildi",rejected:"❌ rad etildi"};
+const states={pending:"⏳ tekshiruvda",active:"sotuvda",reserved:"band",sold:"sotildi",rejected:"rad etildi"};
 function drawProfile(box){
  box.className="";
- const top=el("div","box");top.append(el("b",null,"👤 "+name),el("span",null,me?`⭐ Reyting: ${me.rating.count?me.rating.avg+" / 5 ("+me.rating.count+" baho)":"hali baho yo'q"}\n💰 Sotuvlar: ${me.sales}\n🛒 Xaridlar: ${me.buys}\n🏅 Daraja: ${me.sales>=20?"💎 Ustoz":me.sales>=5?"🥇 Tajribali":"🌱 Yangi"}`:"Yuklanmoqda..."));box.append(top);
- const look=el("div","box");look.append(el("b",null,"🎨 Ranglarni moslash"));
+ const top=el("div","box");top.append(el("b",null,"{user} "+name));
+ if(!me)top.append(el("span",null,"Yuklanmoqda..."));
+ else for(const [k,t] of [["star","Reyting: "+(me.rating.count?me.rating.avg+" / 5 ("+me.rating.count+" baho)":"hali baho yo'q")],["coins","Sotuvlar: "+me.sales],["cart","Xaridlar: "+me.buys],["award","Daraja: "+(me.sales>=20?"Ustoz":me.sales>=5?"Tajribali":"Yangi")]])top.append(el("span","stat","{"+k+"} "+t));box.append(top);
+ const look=el("div","box");look.append(el("b",null,"{palette} Ranglarni moslash"));
  for(const [k,label] of [["c1","Asosiy rang"],["c2","Ikkinchi rang"],["bg","Orqa fon (to'q rang tanlang)"]]){
   const r=el("label","row"),i=el("input");i.type="color";i.value=theme[k];i.oninput=()=>{theme[k]=i.value;keep()};r.append(el("span",null,label),i);look.append(r)}
- const fx=el("select");for(const [v,t] of [["snow","❄️ Qor"],["stars","✨ Yulduzlar"],["hearts","💜 Yurakchalar"],["bubbles","🫧 Pufakchalar"],["leaves","🍂 Barglar"],["none","🚫 Effektsiz"]]){const o=el("option",null,t);o.value=v;fx.append(o)}fx.value=theme.fx;fx.onchange=()=>{theme.fx=fx.value;keep()};look.append(el("span",null,"🌌 Atmosfera"),fx);
- const pick_=el("input");pick_.type="file";pick_.accept="image/*";pick_.onchange=async()=>{if(!pick_.files[0])return;try{localStorage.setItem("wall","data:image/jpeg;base64,"+await shrink(pick_.files[0]));wall()}catch{toast("⚠️ Rasm saqlanmadi, kichikroq rasm tanlang")}};look.append(el("span",null,"🖼 Orqa fon rasmi"),pick_);
- const reset=el("button","ghost","↺ Asl holat");reset.onclick=()=>{theme={...defaults};try{localStorage.removeItem("wall")}catch{}keep();wall();draw()};look.append(reset);box.append(look);
- box.append(el("div","box","📘 Qo'llanma\n1. Sotuvchi e'lon beradi, admin tasdiqlaydi.\n2. Xaridor platforma kartasiga to'lab, chek yuboradi. Sotuvchi va adminga xabar boradi.\n3. Admin pulni tasdiqlagach sotuvchi mahsulotni beradi.\n4. Xaridor botda «Oldim»ni bosadi va baho qo'yadi.\n5. Admin sotuvchiga pul o'tkazadi. Komissiya 5%: 100 000 so'mdan 95 000 sotuvchiga.\n🚫 Akkaunt, virtual raqam, soxta yoki o'g'irlangan narsa taqiqlanadi."));
- (me?.listings||[]).forEach((x,n)=>box.append(card("📦",x.title,sum(x.price)+" · "+states[x.status],"🗑",!["active","pending"].includes(x.status),async()=>{try{const j=await api("remove",{id:x.id});toast(j.message);loadProfile()}catch{toast("⚠️ Aloqa xatosi")}},n)))}
+ const fx=el("select");for(const [v,t] of [["snow","Qor"],["stars","Yulduzlar"],["hearts","Nurlar"],["bubbles","Pufakchalar"],["leaves","Yomg'ir"],["none","Effektsiz"]]){const o=el("option",null,t);o.value=v;fx.append(o)}fx.value=theme.fx;fx.onchange=()=>{theme.fx=fx.value;keep()};look.append(el("span",null,"Atmosfera"),fx);
+ const pick_=el("input");pick_.type="file";pick_.accept="image/*";pick_.onchange=async()=>{if(!pick_.files[0])return;try{localStorage.setItem("wall","data:image/jpeg;base64,"+await shrink(pick_.files[0]));wall()}catch{toast("Rasm saqlanmadi, kichikroq rasm tanlang")}};look.append(el("span",null,"{image} Orqa fon rasmi"),pick_);
+ const reset=el("button","ghost","{rotate} Asl holat");reset.onclick=()=>{theme={...defaults};try{localStorage.removeItem("wall")}catch{}keep();wall();draw()};look.append(reset);box.append(look);
+ const gd=el("div","box");gd.append(el("b",null,"{book} Qo'llanma"),el("span",null,"1. Sotuvchi e'lon beradi, admin tasdiqlaydi.\n2. Xaridor platforma kartasiga to'lab, chek yuboradi. Sotuvchi va adminga xabar boradi.\n3. Admin pulni tasdiqlagach sotuvchi mahsulotni beradi.\n4. Xaridor botda «Oldim»ni bosadi va baho qo'yadi.\n5. Admin sotuvchiga pul o'tkazadi. Komissiya 5%: 100 000 so'mdan 95 000 sotuvchiga."),el("span","warn","{ban} Akkaunt, virtual raqam, soxta yoki o'g'irlangan narsa taqiqlanadi."));box.append(gd);
+ (me?.listings||[]).forEach((x,n)=>box.append(card("box",x.title,sum(x.price)+" · "+states[x.status],"{trash}",!["active","pending"].includes(x.status),async()=>{try{const j=await api("remove",{id:x.id});toast(j.message);loadProfile()}catch{toast("Aloqa xatosi")}},n)))}
 $("lprice").oninput=()=>{const p=Math.floor(+$("lprice").value||0);$("calc").textContent=`Komissiya 5%: ${sum(Math.floor(p*5/100))}. Sizga: ${sum(p-Math.floor(p*5/100))}`};
 $("lclose").onclick=()=>$("form").className="sheet";
 $("publish").onclick=async()=>{const title=$("ltitle").value.trim(),info=$("linfo").value.trim(),price=Math.floor(+$("lprice").value),file=$("lfile").files[0];
- if(!title||!info||!(price>=1000)||!file)return toast("⚠️ Hamma maydonni to'ldiring (narx kamida 1000)");
- $("publish").disabled=true;toast("🚀 Yuborilmoqda...");
- try{const j=await api("create",{title,info,price,cat:$("lcat").value,photo:await shrink(file)});toast(j.message);if(j.ok){$("form").className="sheet";for(const i of ["ltitle","linfo","lprice","lfile"])$(i).value=""}}catch{toast("⚠️ Yuborilmadi")}
+ if(!title||!info||!(price>=1000)||!file)return toast("Hamma maydonni to'ldiring (narx kamida 1000)");
+ $("publish").disabled=true;toast("Yuborilmoqda...");
+ try{const j=await api("create",{title,info,price,cat:$("lcat").value,photo:await shrink(file)});toast(j.message);if(j.ok){$("form").className="sheet";for(const i of ["ltitle","linfo","lprice","lfile"])$(i).value=""}}catch{toast("Yuborilmadi")}
  $("publish").disabled=false};
-banner();setInterval(banner,3500);wall();setTimeout(()=>$("splash").className="gone",2600);
+banner();setInterval(banner,3500);wall();setTimeout(()=>$("splash").className="gone",2000);
 $("close").onclick=()=>$("sheet").className="";
 $("send").onclick=async()=>{
  const target=$("target").value.trim(),file=$("file").files[0];
- if(!product){if(!file)return toast("⚠️ Chek rasmini tanlang");$("send").disabled=true;
-  try{const j=await api("purchase",{id:deal,receipt:await shrink(file)});toast(j.message);if(j.ok){$("sheet").className="";loadFeed()}}catch{toast("⚠️ Yuborilmadi")}
+ if(!product){if(!file)return toast("Chek rasmini tanlang");$("send").disabled=true;
+  try{const j=await api("purchase",{id:deal,receipt:await shrink(file)});toast(j.message);if(j.ok){$("sheet").className="";loadFeed()}}catch{toast("Yuborilmadi")}
   $("send").disabled=false;return}
- if(!target||!file)return toast("⚠️ Username va chek rasmini kiriting");
- $("send").disabled=true;$("step").textContent="🚀 Buyurtma yuborilmoqda...";$("load").className="show";
+ if(!target||!file)return toast("Username va chek rasmini kiriting");
+ $("send").disabled=true;$("step").textContent="Buyurtma yuborilmoqda...";$("load").className="show";
  try{const j=await post("buy",{value:product,target,receipt:await shrink(file)});if(j.ok)$("sheet").className="";toast(j.message)}
- catch{toast("⚠️ Yuborilmadi, qayta urinib ko'ring")}
+ catch{toast("Yuborilmadi, qayta urinib ko'ring")}
  $("send").disabled=false}
 async function send(kind,value){
- const steps=["🧠 So'rov tahlil qilinmoqda...","🔎 Arxiv tekshirilmoqda...","🚀 Yuborilmoqda..."];let s=0;
+ const steps=["So'rov tahlil qilinmoqda...","Arxiv tekshirilmoqda...","Yuborilmoqda..."];let s=0;
  $("step").textContent=steps[0];$("load").className="show";
  const t=setInterval(()=>$("step").textContent=steps[Math.min(++s,2)],600);
  let msg;
  try{const r=await fetch("/api/"+kind,{method:"POST",body:JSON.stringify({initData:tg?.initData||"",value})});
   const j=await r.json();msg=j.message;if(j.ok){tg?.HapticFeedback?.notificationOccurred("success");setTimeout(()=>tg?.close(),1500)}}
- catch{msg="⚠️ Aloqa xatosi, qayta urinib ko'ring"}
- clearInterval(t);$("step").textContent=msg;setTimeout(()=>$("load").className="",1800)}
+ catch{msg="Aloqa xatosi, qayta urinib ko'ring"}
+ clearInterval(t);$("step").textContent=plain(msg);setTimeout(()=>$("load").className="",1800)}
 function pick(x){tab=x;$("sheet").className="";$("form").className="sheet";
  for(const [id,k] of [["tm","movies"],["ts","products"],["tb","market"],["tp","profile"]])$(id).className=x===k?"on":"";
  tg?.HapticFeedback?.selectionChanged();$("q").value="";draw();if(x==="market")loadFeed();if(x==="profile")loadProfile()}
 $("tb").onclick=()=>pick("market");$("tp").onclick=()=>pick("profile");$("tm").onclick=()=>pick("movies");$("ts").onclick=()=>pick("products");$("q").oninput=draw;
-fetch("/api/catalog").then(r=>r.json()).then(j=>{data=j;draw()}).catch(()=>$("hello").textContent="⚠️ Yuklab bo'lmadi");
+fetch("/api/catalog").then(r=>r.json()).then(j=>{data=j;draw()}).catch(()=>$("hello").textContent="Yuklab bo'lmadi");
 </script></body></html>

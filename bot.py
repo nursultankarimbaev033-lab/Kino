@@ -137,6 +137,7 @@ async def init_db():
     CREATE TABLE IF NOT EXISTS users(id BIGINT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS movies(code TEXT PRIMARY KEY, file_id TEXT, title TEXT, info TEXT);
     CREATE TABLE IF NOT EXISTS passed(user_id BIGINT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS prices(key TEXT PRIMARY KEY, price BIGINT);
     CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id BIGINT,
         product TEXT, target TEXT, status TEXT DEFAULT 'new');
@@ -166,20 +167,62 @@ async def gate(bot: Bot, user_id: int):
     return False
 
 
-async def play(bot: Bot, chat_id: int, frames, delay=0.5):
-    """Bitta xabarni kadrma-kadr o'zgartirib animatsiya qiladi."""
+# Telegram xabar effektlari (faqat shaxsiy chatda ishlaydi)
+FIRE, PARTY, HEART = "5104841245755180586", "5046509860389126442", "5159385139981059251"
+
+
+async def boom(bot: Bot, chat_id: int, text: str, effect=PARTY, markup=None):
+    """Bayram effekti bilan xabar; effekt ishlamasa oddiy xabar."""
+    try:
+        await bot.send_message(chat_id, text, message_effect_id=effect, reply_markup=markup)
+    except TelegramAPIError:
+        await bot.send_message(chat_id, text, reply_markup=markup)
+
+
+async def play(bot: Bot, chat_id: int, frames, delay=0.5, effect=None):
+    """Bitta xabarni kadrma-kadr o'zgartiradi; oxirgi kadr albatta yetib boradi."""
+    msg = None
     try:
         msg = await bot.send_message(chat_id, frames[0])
-        for frame in frames[1:]:
+        for frame in frames[1:-1] if effect else frames[1:]:
             await asyncio.sleep(delay)
             await msg.edit_text(frame)
+        if not effect:
+            return
+        await asyncio.sleep(delay)
+        await msg.delete()
     except TelegramAPIError as e:
         print(f"Animatsiya: {e}")
+        if msg:
+            try:
+                await msg.delete()
+            except TelegramAPIError:
+                pass
+    await boom(bot, chat_id, frames[-1], effect or PARTY)
 
 
 def bar(title, icons="🎞🍿🎬✨"):
-    return [f"{icon} {title}\n{'🟩' * n}{'⬜' * (4 - n)} {n * 25}%"
+    return [f"{icon} <b>{title}</b>\n\n{'🟥' * n}{'⬛' * (4 - n)}  {n * 25}%"
             for n, icon in enumerate(icons, 1)]
+
+
+def intro(name):
+    curtain = "🟥" * 9
+    screen = lambda middle: f"{curtain}\n\n{middle}\n\n{curtain}"
+    return [
+        "🎬",
+        screen("⬛⬛⬛⬛⬛⬛⬛⬛⬛"),
+        screen("⬛⬛⬛  3️⃣  ⬛⬛⬛"),
+        screen("⬛⬛⬛  2️⃣  ⬛⬛⬛"),
+        screen("⬛⬛⬛  1️⃣  ⬛⬛⬛"),
+        screen("💥 <b>MOTOR! KAMERA!</b> 💥"),
+        screen("🎥 <b>K I N O</b>"),
+        screen("🎥 <b>K I N O   B O T</b> 🍿"),
+        screen("✨🌟 <b>K I N O   B O T</b> 🌟✨"),
+        f"🎆🎇✨🎉✨🎇🎆\n\n👑 <b>Xush kelibsiz, {name}!</b>\n\n"
+        "🎬 Eng sara kinolar\n⭐ Telegram Stars\n💎 Telegram Premium\n🎁 Giftlar\n\n"
+        "🍿 <i>Yoqimli tomosha!</i>",
+    ]
 
 
 @dp.message(CommandStart())
@@ -187,12 +230,13 @@ async def start(m: Message, state: FSMContext, bot: Bot):
     await state.clear()
     await db.execute("INSERT INTO users VALUES($1) ON CONFLICT DO NOTHING", m.from_user.id)
     name = escape(m.from_user.first_name)
-    await play(bot, m.chat.id, [
-        "🚀", "🎬 K I N O", "🎬 K I N O  B O T 🍿",
-        *bar("Zal tayyorlanmoqda...", "💺🍿🎞💡"),
-        "🎆 ✨ 🎇 ✨ 🎆",
-        f"🌟 <b>Xush kelibsiz, {name}!</b> 🌟\n\n🎥 Eng sara kinolar\n⭐ Stars, 💎 Premium, 🎁 Gift",
-    ], 0.45)
+    gif = await db.fetchval("SELECT value FROM settings WHERE key=$1", "gif")
+    if gif:
+        try:
+            await m.answer_animation(gif)
+        except TelegramAPIError as e:
+            print(f"GIF: {e}")
+    await play(bot, m.chat.id, intro(name), 0.55, FIRE)
     await m.answer("👇 Bo'limni tanlang yoki kino kodini yuboring.", reply_markup=menu(m.from_user.id))
     await gate(bot, m.from_user.id)
 
@@ -203,7 +247,8 @@ async def check(c: CallbackQuery, bot: Bot):
         return await c.answer("❗ Avval asosiy kanalga a'zo bo'ling", show_alert=True)
     await db.execute("INSERT INTO passed VALUES($1) ON CONFLICT DO NOTHING", c.from_user.id)
     await c.answer("✅ Tasdiqlandi")
-    await play(bot, c.from_user.id, ["🔓", "✨ Tekshirilmoqda...", "🎉 Rahmat! Endi kino kodini yuboring."])
+    await play(bot, c.from_user.id, ["🔐", "🛰 <b>Tekshirilmoqda...</b>", "🔓 <b>Qulf ochildi!</b>",
+                                     "🎉 Rahmat! Endi kino kodini yuboring."], effect=PARTY)
 
 
 # ---------- Umumiy ----------
@@ -217,7 +262,8 @@ async def cancel(m: Message, state: FSMContext):
 @dp.message(F.text == B_SEARCH)
 async def search(m: Message, state: FSMContext, bot: Bot):
     await state.clear()
-    await play(bot, m.chat.id, ["🔍", "🔎 Qidiruv tayyorlanmoqda...", "🎯 <b>Kino kodini yuboring:</b>"])
+    await play(bot, m.chat.id, ["🔍", "🔎 <b>Arxiv ochilmoqda...</b>\n📼▫️▫️▫️", "📼📼▫️▫️\n🔎 <b>Javonlar titilmoqda...</b>",
+                                 "📼📼📼📼\n✨ <b>Tayyor!</b>", "🎯 <b>Kino kodini yuboring:</b>"], 0.4)
 
 
 @dp.message(F.text == B_HELP)
@@ -239,7 +285,8 @@ def categories():
 @dp.message(F.text == B_SHOP)
 async def shop(m: Message, state: FSMContext, bot: Bot):
     await state.clear()
-    await play(bot, m.chat.id, ["🛒", "🛍 Do'kon ochilmoqda...", "🎉 Do'konga xush kelibsiz!"])
+    await play(bot, m.chat.id, ["🛒", "🔒 <b>VIP do'kon</b>", "🔓 <b>Eshiklar ochilmoqda...</b>",
+                                 "⭐ 💎 🎁", "✨⭐✨💎✨🎁✨", "👑 <b>VIP do'konga xush kelibsiz!</b>"], 0.4, HEART)
     await m.answer("👇 Bo'limni tanlang:", reply_markup=categories())
 
 
@@ -297,7 +344,7 @@ async def receipt(m: Message, state: FSMContext, bot: Bot):
         caption=f"🧾 Buyurtma #{oid}\n{name} - {d['price']} so'm\nKimga: {escape(d['target'])}",
         reply_markup=kb([btn("✅ Bajarildi", f"ok:{oid}"), btn("❌ Rad etish", f"no:{oid}")]))
     await play(bot, m.chat.id, ["📤", "📨 Chek yuborilmoqda...",
-                                f"🎉 Buyurtma #{oid} qabul qilindi. Admin tekshiradi."])
+                                f"🎉 Buyurtma #{oid} qabul qilindi. Admin tekshiradi."], effect=PARTY)
 
 
 @dp.callback_query(F.data.regexp(r"^(ok|no):\d+$"), F.from_user.id == ADMIN_ID)
@@ -401,6 +448,13 @@ async def diagnose(m: Message, bot: Bot):
     await m.answer(f"📢 Asosiy kanal {escape(str(MAIN_ID))}: {main}\n"
                    f"➕ Zayavka linklari: {len(CHANNELS)} ta\n\n"
                    "🔄 Obunangiz qayta tiklandi, /start bosib sinang.")
+
+
+@dp.message(F.animation, Command("gif"), admin)
+async def set_gif(m: Message):
+    await db.execute("INSERT INTO settings VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=$2",
+                     "gif", m.animation.file_id)
+    await m.answer("✅ Start GIF saqlandi. /start bilan ko'ring.")
 
 
 # --- kino qo'shish ---
@@ -508,8 +562,10 @@ async def get_movie(m: Message, bot: Bot):
         return
     row = await db.fetchrow("SELECT * FROM movies WHERE code=$1", m.text.strip())
     if not row:
-        return await play(bot, m.chat.id, ["🔎", "😕 Bunday kodli kino topilmadi."])
-    await play(bot, m.chat.id, bar("Kino yuklanmoqda...") + ["🎉 Marhamat, yoqimli tomosha! 🍿"], 0.4)
+        return await play(bot, m.chat.id, ["🔎", "🕵️ <b>Qidirilmoqda...</b>", "🌪 <b>Arxiv titildi...</b>",
+                                           "😕 Bunday kodli kino topilmadi."], 0.4)
+    await play(bot, m.chat.id, bar("Kino yuklanmoqda...") + ["🍿 <b>Chiroqlar o'chdi...</b> 🌑",
+                                                  "🎉 Marhamat, yoqimli tomosha! 🍿"], 0.4, FIRE)
     caption = f"🎬 <b>{escape(row['title'])}</b>\n\n📝 {escape(row['info'])}"
     if row["file_id"].startswith("doc:"):
         await m.answer_document(row["file_id"][4:], caption=caption)

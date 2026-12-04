@@ -1,15 +1,15 @@
 import asyncio
 import os
+import sqlite3
 from html import escape
 
-import asyncpg
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import (CallbackQuery, ChatJoinRequest, InlineKeyboardButton,
+from aiogram.types import (CallbackQuery, FSInputFile, InlineKeyboardButton,
                            InlineKeyboardMarkup, KeyboardButton, Message,
                            ReplyKeyboardMarkup)
 from aiohttp import web
@@ -19,12 +19,16 @@ BOT_TOKEN = os.environ["BOT_TOKEN"]
 ADMIN_ID = int(os.environ["ADMIN_ID"])
 ADMIN_USER = os.environ["ADMIN_USER"]
 CARD = os.environ["CARD_NUMBER"]
-DATABASE_URL = os.environ["DATABASE_URL"]
-MAIN_ID = int(os.environ["MAIN_CHANNEL_ID"])
 MAIN_LINK = os.environ["MAIN_CHANNEL_LINK"]
-# 4 ta zayavkali kanal: CH1_ID, CH1_LINK ... CH4_ID, CH4_LINK
-CHANNELS = [(int(os.environ[f"CH{i}_ID"]), os.environ[f"CH{i}_LINK"])
-            for i in range(1, 5) if os.getenv(f"CH{i}_ID")]
+# Ochiq kanalda ID shart emas: @username linkdan olinadi
+MAIN_ID = os.getenv("MAIN_CHANNEL_ID") or "@" + MAIN_LINK.rstrip("/").split("/")[-1].lstrip("@")
+if MAIN_ID.startswith("@+"):
+    raise SystemExit("Asosiy kanal yopiq: MAIN_CHANNEL_ID kiriting yoki kanalni ochiq qiling")
+if MAIN_ID.startswith("-"):
+    MAIN_ID = int(MAIN_ID)
+DB_PATH = os.getenv("DB_PATH", "bot.db")
+# 4 ta zayavkali kanal: faqat CH1_LINK ... CH4_LINK (a'zolik tekshirilmaydi)
+CHANNELS = [os.environ[f"CH{i}_LINK"] for i in range(1, 5) if os.getenv(f"CH{i}_LINK")]
 
 PRODUCTS = {  # narxlarni o'zingizga moslang
     "stars": ("⭐ 50 Stars", 15000),
@@ -33,7 +37,32 @@ PRODUCTS = {  # narxlarni o'zingizga moslang
 }
 
 dp = Dispatcher()
-db: asyncpg.Pool
+
+
+class DB:
+    def __init__(self, path):
+        self.con = sqlite3.connect(path, isolation_level=None)
+        self.con.row_factory = sqlite3.Row
+
+    def _run(self, sql, args):
+        return self.con.execute(sql, {str(i): a for i, a in enumerate(args, 1)})
+
+    async def execute(self, sql, *args):
+        if not args:
+            return self.con.executescript(sql)
+        cur = self._run(sql, args)
+        return f"{sql.split()[0]} {cur.rowcount}"
+
+    async def fetchrow(self, sql, *args):
+        rows = self._run(sql, args).fetchall()
+        return rows[0] if rows else None
+
+    async def fetchval(self, sql, *args):
+        row = await self.fetchrow(sql, *args)
+        return row[0] if row else None
+
+
+db = DB(DB_PATH)
 dp.message.filter(F.chat.type == "private")
 
 
@@ -64,47 +93,33 @@ async def init_db():
     await db.execute("""
     CREATE TABLE IF NOT EXISTS users(id BIGINT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS movies(code TEXT PRIMARY KEY, file_id TEXT, title TEXT, info TEXT);
-    CREATE TABLE IF NOT EXISTS requests(user_id BIGINT, chat_id BIGINT, PRIMARY KEY(user_id, chat_id));
-    CREATE TABLE IF NOT EXISTS orders(id SERIAL PRIMARY KEY, user_id BIGINT,
+    CREATE TABLE IF NOT EXISTS passed(user_id BIGINT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id BIGINT,
         product TEXT, target TEXT, status TEXT DEFAULT 'new');
     """)
 
 
-async def missing(bot: Bot, user_id: int):
-    """Foydalanuvchi hali o'tmagan kanallar."""
-    result = []
-    for chat_id, link in CHANNELS + [(MAIN_ID, MAIN_LINK)]:
-        if chat_id != MAIN_ID and await db.fetchval(
-                "SELECT 1 FROM requests WHERE user_id=$1 AND chat_id=$2", user_id, chat_id):
-            continue
-        try:
-            member = await bot.get_chat_member(chat_id, user_id)
-            ok = member.status in ("creator", "administrator", "member") or (
-                member.status == "restricted" and member.is_member)
-        except TelegramAPIError as e:
-            print(f"Kanal {chat_id} tekshirilmadi: {e}")
-            ok = False
-        if not ok:
-            result.append((chat_id, link))
-    return result
+async def main_joined(bot: Bot, user_id: int):
+    try:
+        member = await bot.get_chat_member(MAIN_ID, user_id)
+    except TelegramAPIError as e:
+        print(f"Asosiy kanal tekshirilmadi: {e}")
+        return False
+    return member.status in ("creator", "administrator", "member") or (
+        member.status == "restricted" and member.is_member)
 
 
 async def gate(bot: Bot, user_id: int):
-    left = await missing(bot, user_id)
-    if not left:
+    seen = not CHANNELS or await db.fetchval(
+        "SELECT 1 FROM passed WHERE user_id=$1", user_id)
+    if seen and await main_joined(bot, user_id):
         return True
-    rows = [btn("📢 Asosiy kanal" if c == MAIN_ID else f"➕ {n}-kanal", url=l)
-            for n, (c, l) in enumerate(left, 1)]
+    rows = [btn(f"➕ {n}-kanal", url=l) for n, l in enumerate(CHANNELS, 1)]
     await bot.send_message(
         user_id, "🔐 Kino olish uchun kanallarga a'zo bo'ling yoki zayavka yuboring:",
-        reply_markup=kb(rows + [btn("✅ Tekshirish", "check")]))
+        reply_markup=kb(rows + [btn("📢 Asosiy kanal", url=MAIN_LINK),
+                                btn("✅ Tekshirish", "check")]))
     return False
-
-
-@dp.chat_join_request()
-async def join_request(r: ChatJoinRequest):
-    await db.execute("INSERT INTO requests VALUES($1,$2) ON CONFLICT DO NOTHING",
-                     r.from_user.id, r.chat.id)
 
 
 async def animate(m: Message):
@@ -135,8 +150,9 @@ async def start(m: Message, state: FSMContext, bot: Bot):
 
 @dp.callback_query(F.data == "check")
 async def check(c: CallbackQuery, bot: Bot):
-    if await missing(bot, c.from_user.id):
-        return await c.answer("❗ Hali hamma kanalga o'tmadingiz", show_alert=True)
+    if not await main_joined(bot, c.from_user.id):
+        return await c.answer("❗ Avval asosiy kanalga a'zo bo'ling", show_alert=True)
+    await db.execute("INSERT INTO passed VALUES($1) ON CONFLICT DO NOTHING", c.from_user.id)
     await c.answer("✅ Tasdiqlandi")
     await bot.send_message(c.from_user.id, "🎉 Rahmat! Endi kino kodini yuboring.")
 
@@ -192,6 +208,28 @@ async def stat(m: Message):
     k = await db.fetchval("SELECT COUNT(*) FROM movies")
     o = await db.fetchval("SELECT COUNT(*) FROM orders")
     await m.answer(f"👥 Foydalanuvchi: {u}\n🎬 Kino: {k}\n🧾 Buyurtma: {o}")
+
+
+@dp.message(Command("backup"), F.from_user.id == ADMIN_ID)
+async def backup(m: Message):
+    await m.answer_document(FSInputFile(DB_PATH), caption="💾 Zaxira. Tiklash: shu faylga /restore izohi")
+
+
+@dp.message(F.document, Command("restore"), F.from_user.id == ADMIN_ID)
+async def restore(m: Message, bot: Bot):
+    tmp = DB_PATH + ".new"
+    await bot.download(m.document, tmp)
+    try:
+        src = sqlite3.connect(tmp)
+        src.execute("SELECT COUNT(*) FROM movies")
+        src.backup(db.con)
+        src.close()
+        await init_db()
+        await m.answer("✅ Baza tiklandi.")
+    except sqlite3.Error:
+        await m.answer("❌ Bu to'g'ri zaxira fayli emas.")
+    finally:
+        os.remove(tmp)
 
 
 @dp.message(F.text == "🎬 Kino qidirish")
@@ -288,8 +326,6 @@ async def health(request):
 
 
 async def main():
-    global db
-    db = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=5)
     await init_db()
 
     # Render Web Service port ochiq bo'lishini talab qiladi

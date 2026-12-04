@@ -1,7 +1,14 @@
 import asyncio
+import base64
+import hashlib
+import hmac
+import json
 import os
+import re
 import sqlite3
+import time
 from html import escape
+from urllib.parse import parse_qsl, quote
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
@@ -9,10 +16,12 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import (CallbackQuery, FSInputFile, InlineKeyboardButton,
+from aiogram.types import (BufferedInputFile, CallbackQuery, FSInputFile, InlineKeyboardButton,
                            InlineKeyboardMarkup, KeyboardButton, Message,
-                           ReplyKeyboardMarkup)
+                           ReplyKeyboardMarkup, MenuButtonWebApp, WebAppInfo)
 from aiohttp import web
+
+import market
 
 # Barcha maxfiy ma'lumotlar Render -> Environment bo'limidan olinadi
 BOT_TOKEN = os.environ["BOT_TOKEN"]
@@ -39,6 +48,9 @@ if MAIN_ID.startswith("@+"):
 if MAIN_ID.startswith("-"):
     MAIN_ID = int(MAIN_ID)
 DB_PATH = os.getenv("DB_PATH", "bot.db")
+# Render bu manzilni o'zi beradi
+APP_URL = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
+APP_URL = APP_URL + "/app" if APP_URL else ""
 # 4 ta zayavkali kanal: faqat CH1_LINK ... CH4_LINK (a'zolik tekshirilmaydi)
 CHANNELS = [to_url(os.environ[f"CH{i}_LINK"]) for i in range(1, 5) if os.getenv(f"CH{i}_LINK")]
 
@@ -133,10 +145,12 @@ def btn(text, data=None, url=None):
 
 
 async def init_db():
+    await db.execute(market.TABLES)
     await db.execute("""
     CREATE TABLE IF NOT EXISTS users(id BIGINT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS movies(code TEXT PRIMARY KEY, file_id TEXT, title TEXT, info TEXT);
     CREATE TABLE IF NOT EXISTS passed(user_id BIGINT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS posters(code TEXT PRIMARY KEY, file_id TEXT);
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS prices(key TEXT PRIMARY KEY, price BIGINT);
     CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id BIGINT,
@@ -238,6 +252,9 @@ async def start(m: Message, state: FSMContext, bot: Bot):
             print(f"GIF: {e}")
     await play(bot, m.chat.id, intro(name), 0.55, FIRE)
     await m.answer("👇 Bo'limni tanlang yoki kino kodini yuboring.", reply_markup=menu(m.from_user.id))
+    if APP_URL:
+        await m.answer("✨ Yangi: ilova rejimi!", reply_markup=kb([InlineKeyboardButton(
+            text="🚀 Kino va Do'kon", web_app=WebAppInfo(url=APP_URL))]))
     await gate(bot, m.from_user.id)
 
 
@@ -457,6 +474,36 @@ async def set_gif(m: Message):
     await m.answer("✅ Start GIF saqlandi. /start bilan ko'ring.")
 
 
+# --- ilova uchun rasmlar ---
+def poster_id(m: Message):
+    if m.photo:
+        return m.photo[-1].file_id
+    if m.video and m.video.thumbnail:
+        return m.video.thumbnail.file_id
+    return None
+
+
+def caption_code(text):
+    """'Kino kodi: 101' ko'rinishidagi yozuvdan kodni oladi."""
+    found = re.search(r"(?i)\bkod(?:i)?\b\s*[:#\-]?\s*(\w+)", text or "")
+    return found.group(1) if found else None
+
+
+async def save_poster(code, file_id):
+    if not (code and file_id) or not await db.fetchval("SELECT 1 FROM movies WHERE code=$1", code):
+        return False
+    await db.execute("INSERT INTO posters VALUES($1,$2) ON CONFLICT(code) DO UPDATE SET file_id=$2",
+                     code, file_id)
+    return True
+
+
+# Kanalga o'zingiz to'g'ridan-to'g'ri post tashlasangiz ham rasm ilovaga tushadi
+@dp.channel_post(F.photo | F.video)
+async def channel_poster(m: Message):
+    if m.chat.id == MAIN_ID or (m.chat.username and f"@{m.chat.username}".lower() == str(MAIN_ID).lower()):
+        await save_poster(caption_code(m.caption), poster_id(m))
+
+
 # --- kino qo'shish ---
 @dp.message(Add.video, F.video | F.document)
 async def add_video(m: Message, state: FSMContext):
@@ -496,6 +543,7 @@ async def add_clip(m: Message, state: FSMContext, bot: Bot):
     d = await state.get_data()
     await db.execute("INSERT INTO movies VALUES($1,$2,$3,$4)",
                      d["code"], d["file_id"], d["title"], d["info"])
+    await save_poster(d["code"], poster_id(m))
     await play(bot, m.chat.id, bar("Kino saqlanmoqda...") + ["✅ Kino saqlandi!"], 0.4)
     caption = (f"🎬 <b>{escape(d['title'])}</b>\n\n📝 {escape(d['info'])}\n\n"
                f"🔑 Kino kodi: <code>{escape(d['code'])}</code>")
@@ -510,7 +558,8 @@ async def add_clip(m: Message, state: FSMContext, bot: Bot):
 @dp.message(Post.content, F.video | F.photo | F.text)
 async def post_preview(m: Message, state: FSMContext):
     await state.set_state(Post.confirm)
-    await state.set_data({"message_id": m.message_id})
+    await state.set_data({"message_id": m.message_id, "poster": poster_id(m),
+                          "code": caption_code(m.caption)})
     await m.answer("Shu post kanalga joylansinmi?", reply_markup=kb(
         [btn("📤 Joylash", "post:yes"), btn("❌ Yo'q", "post:no")]))
 
@@ -532,12 +581,15 @@ async def post_send(c: CallbackQuery, state: FSMContext, bot: Bot):
             await bot.copy_message(MAIN_ID, c.from_user.id, d["message_id"], reply_markup=button)
     except TelegramAPIError as e:
         return await c.message.answer(f"❌ Kanalga chiqmadi: {escape(str(e))}")
+    await save_poster(d.get("code"), d.get("poster"))
     await play(bot, c.from_user.id, ["📡", "🚀 Kanalga uchyapti...", "🎉 Post kanalga joylandi!"])
 
 
 @dp.message(Admin.delete, F.text)
 async def del_movie(m: Message, state: FSMContext):
     res = await db.execute("DELETE FROM movies WHERE code=$1", m.text.strip())
+    await db.execute("DELETE FROM posters WHERE code=$1", m.text.strip())
+    await db.execute("DELETE FROM media WHERE kind='m' AND ref=$1", m.text.strip())
     await state.clear()
     await m.answer("🗑 O'chirildi" if res != "DELETE 0" else "Bunday kod yo'q")
 
@@ -556,26 +608,135 @@ async def set_price(m: Message):
 
 
 # ---------- Kino berish ----------
-@dp.message(StateFilter(None), F.text)
+async def deliver(bot: Bot, user_id: int, code: str):
+    row = await db.fetchrow("SELECT * FROM movies WHERE code=$1", code)
+    if not row:
+        return False
+    await play(bot, user_id, bar("Kino yuklanmoqda...") + ["🍿 <b>Chiroqlar o'chdi...</b> 🌑",
+                                                          "🎉 Marhamat, yoqimli tomosha! 🍿"], 0.4, FIRE)
+    caption = f"🎬 <b>{escape(row['title'])}</b>\n\n📝 {escape(row['info'])}"
+    if row["file_id"].startswith("doc:"):
+        await bot.send_document(user_id, row["file_id"][4:], caption=caption)
+    else:
+        await bot.send_video(user_id, row["file_id"], caption=caption)
+    return True
+
+
+@dp.message(StateFilter(None), F.text, ~F.text.startswith("/qollanma"))
 async def get_movie(m: Message, bot: Bot):
     if not await gate(bot, m.from_user.id):
         return
-    row = await db.fetchrow("SELECT * FROM movies WHERE code=$1", m.text.strip())
-    if not row:
-        return await play(bot, m.chat.id, ["🔎", "🕵️ <b>Qidirilmoqda...</b>", "🌪 <b>Arxiv titildi...</b>",
-                                           "😕 Bunday kodli kino topilmadi."], 0.4)
-    await play(bot, m.chat.id, bar("Kino yuklanmoqda...") + ["🍿 <b>Chiroqlar o'chdi...</b> 🌑",
-                                                  "🎉 Marhamat, yoqimli tomosha! 🍿"], 0.4, FIRE)
-    caption = f"🎬 <b>{escape(row['title'])}</b>\n\n📝 {escape(row['info'])}"
-    if row["file_id"].startswith("doc:"):
-        await m.answer_document(row["file_id"][4:], caption=caption)
-    else:
-        await m.answer_video(row["file_id"], caption=caption)
+    if not await deliver(bot, m.from_user.id, m.text.strip()):
+        await play(bot, m.chat.id, ["🔎", "🕵️ <b>Qidirilmoqda...</b>", "🌪 <b>Arxiv titildi...</b>",
+                                   "😕 Bunday kodli kino topilmadi."], 0.4)
 
 
-@dp.message()
+@dp.message(~F.text.startswith("/qollanma"), ~F.sticker, ~F.animation)
 async def fallback(m: Message):
     await m.answer("🤔 Hozir boshqa narsa kutilyapti. Bekor qilish: /cancel")
+
+
+# ---------- Mini App ----------
+def check_init_data(init_data: str):
+    """Telegram imzosini tekshiradi, to'g'ri bo'lsa user_id qaytaradi."""
+    try:
+        data = dict(parse_qsl(init_data, strict_parsing=True))
+        received = data.pop("hash")
+        text = "\n".join(f"{k}={v}" for k, v in sorted(data.items()))
+        secret = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+        good = hmac.new(secret, text.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(good.encode(), received.encode()):
+            return None
+        if time.time() - int(data["auth_date"]) > 86400:
+            return None
+        return int(json.loads(data["user"])["id"])
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+async def app_page(request):
+    return web.FileResponse(os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.html"))
+
+
+async def api_catalog(request):
+    rows = db.con.execute(
+        "SELECT m.code, m.title, m.info, p.file_id AS poster, a.type AS anim, "
+        "substr(a.file_id, -10) AS v FROM movies m LEFT JOIN posters p ON p.code=m.code "
+        "LEFT JOIN media a ON a.kind='m' AND a.ref=m.code ORDER BY m.rowid DESC").fetchall()
+    products = [{"key": k, "name": v[1], "price": await price_of(k)} for k, v in PRODUCTS.items()]
+    movies = [{**dict(r), "poster": f"/poster/{quote(r['code'], safe='')}?v={r['poster'][-12:]}"
+               if r["poster"] else None} for r in rows]
+    return web.json_response({"movies": movies, "products": products})
+
+
+posters_cache = {}
+
+
+async def api_poster(request):
+    file_id = await db.fetchval("SELECT file_id FROM posters WHERE code=$1", request.match_info["code"])
+    if not file_id:
+        raise web.HTTPNotFound()
+    if file_id not in posters_cache:
+        try:
+            data = await request.app["bot"].download(file_id)
+        except TelegramAPIError:
+            raise web.HTTPNotFound()
+        if len(posters_cache) >= 100:
+            posters_cache.clear()
+        posters_cache[file_id] = data.read()
+    return web.Response(body=posters_cache[file_id], content_type="image/jpeg",
+                        headers={"Cache-Control": "max-age=86400"})
+
+
+def answer(ok, message):
+    return web.json_response({"ok": ok, "message": message})
+
+
+async def api_action(request):
+    try:
+        body = await request.json()
+        user_id = check_init_data(str(body["initData"]))
+        value = str(body["value"])
+    except (ValueError, KeyError, TypeError):
+        return answer(False, "⚠️ Noto'g'ri so'rov")
+    if not user_id:
+        return answer(False, "🔒 Ilovani bot ichidan qayta oching")
+    bot = request.app["bot"]
+    try:
+        if request.match_info["kind"] == "get":
+            if not await gate(bot, user_id):
+                return answer(False, "🔐 Avval chatdagi kanallarga a'zo bo'ling")
+            if not await deliver(bot, user_id, value):
+                return answer(False, "😕 Kino topilmadi")
+            return answer(True, "✅ Kino chatga yuborildi!")
+        price = await price_of(value) if value in PRODUCTS else 0
+        if not price:
+            return answer(False, "⏳ Tez orada")
+        if request.match_info["kind"] == "pay":
+            return web.json_response({"ok": True, "card": CARD, "price": price})
+        target = str(body.get("target", "")).strip()[:64]
+        try:
+            photo = base64.b64decode(str(body.get("receipt", "")), validate=True)
+        except ValueError:
+            photo = b""
+        if not target or not photo.startswith(b"\xff\xd8"):
+            return answer(False, "⚠️ Username va chek rasmini kiriting")
+        name = PRODUCTS[value][1]
+        oid = await db.fetchval(
+            "INSERT INTO orders(user_id,product,target) VALUES($1,$2,$3) RETURNING id",
+            user_id, name, target)
+        try:
+            await bot.send_photo(
+                ADMIN_ID, BufferedInputFile(photo, "chek.jpg"),
+                caption=f"🧾 Buyurtma #{oid}\n{name} - {price} so'm\nKimga: {escape(target)}",
+                reply_markup=kb([btn("✅ Bajarildi", f"ok:{oid}"), btn("❌ Rad etish", f"no:{oid}")]))
+        except TelegramAPIError:
+            await db.execute("DELETE FROM orders WHERE id=$1", oid)
+            raise
+        return answer(True, f"🎉 Buyurtma #{oid} qabul qilindi!")
+    except TelegramAPIError as e:
+        print(f"Mini App: {e}")
+        return answer(False, "⚠️ Yuborilmadi, qayta urinib ko'ring")
 
 
 async def health(request):
@@ -586,14 +747,23 @@ async def main():
     await init_db()
 
     # Render Web Service port ochiq bo'lishini talab qiladi
-    app = web.Application()
+    bot = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode="HTML"))
+    app = web.Application(client_max_size=6 * 1024 * 1024)
+    app["bot"] = bot
     app.router.add_get("/", health)
+    app.router.add_get("/app", app_page)
+    app.router.add_get("/api/catalog", api_catalog)
+    app.router.add_post("/api/{kind:get|pay|buy}", api_action)
+    app.router.add_get("/poster/{code}", api_poster)
+    market.setup(dp, app, globals())
     runner = web.AppRunner(app)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "10000"))).start()
 
-    bot = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode="HTML"))
     await bot.delete_webhook()
+    if APP_URL:
+        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(
+            text="Kino va Do'kon", web_app=WebAppInfo(url=APP_URL)))
     await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
 
 

@@ -6,7 +6,7 @@ from html import escape
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.exceptions import TelegramAPIError
-from aiogram.filters import Command, CommandObject, CommandStart
+from aiogram.filters import Command, CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (CallbackQuery, FSInputFile, InlineKeyboardButton,
@@ -19,7 +19,19 @@ BOT_TOKEN = os.environ["BOT_TOKEN"]
 ADMIN_ID = int(os.environ["ADMIN_ID"])
 ADMIN_USER = os.environ["ADMIN_USER"]
 CARD = os.environ["CARD_NUMBER"]
-MAIN_LINK = os.environ["MAIN_CHANNEL_LINK"]
+
+
+def to_url(value):
+    """@kanal, t.me/kanal yoki to'liq link -> to'g'ri havola."""
+    v = value.strip().strip("\"'")
+    if v.startswith(("https://", "http://")):
+        return v
+    if v.startswith("t.me/"):
+        return "https://" + v
+    return "https://t.me/" + v.lstrip("@")
+
+
+MAIN_LINK = to_url(os.environ["MAIN_CHANNEL_LINK"])
 # Ochiq kanalda ID shart emas: @username linkdan olinadi
 MAIN_ID = os.getenv("MAIN_CHANNEL_ID") or "@" + MAIN_LINK.rstrip("/").split("/")[-1].lstrip("@")
 if MAIN_ID.startswith("@+"):
@@ -28,12 +40,15 @@ if MAIN_ID.startswith("-"):
     MAIN_ID = int(MAIN_ID)
 DB_PATH = os.getenv("DB_PATH", "bot.db")
 # 4 ta zayavkali kanal: faqat CH1_LINK ... CH4_LINK (a'zolik tekshirilmaydi)
-CHANNELS = [os.environ[f"CH{i}_LINK"] for i in range(1, 5) if os.getenv(f"CH{i}_LINK")]
+CHANNELS = [to_url(os.environ[f"CH{i}_LINK"]) for i in range(1, 5) if os.getenv(f"CH{i}_LINK")]
 
-PRODUCTS = {  # narxlarni o'zingizga moslang
-    "stars": ("⭐ 50 Stars", 15000),
-    "premium": ("💎 Premium 3 oy", 170000),
-    "gift": ("🎁 Gift", 10000),
+# Narx 0 bo'lsa mahsulot sotilmaydi. Narxni admin panelda yoki shu yerda kiriting.
+CATEGORIES = {"stars": "⭐ Stars", "premium": "💎 Premium", "gift": "🎁 Gift"}
+PRODUCTS = {
+    **{f"s{n}": ("stars", f"⭐ {n} Stars", 0) for n in (50, 75, 100, 500, 1000)},
+    **{f"p{n}": ("premium", f"💎 Premium {t}", 0)
+       for n, t in ((3, "3 oy"), (6, "6 oy"), (12, "1 yil"))},
+    **{f"g{n}": ("gift", f"🎁 {n} Stars lik Gift", 0) for n in (15, 25, 50, 100)},
 }
 
 dp = Dispatcher()
@@ -67,7 +82,21 @@ dp.message.filter(F.chat.type == "private")
 
 
 class Add(StatesGroup):
+    video = State()
+    code = State()
+    title = State()
+    info = State()
     clip = State()
+
+
+class Post(StatesGroup):
+    content = State()
+    confirm = State()
+
+
+class Admin(StatesGroup):
+    delete = State()
+    price = State()
 
 
 class Order(StatesGroup):
@@ -75,10 +104,24 @@ class Order(StatesGroup):
     receipt = State()
 
 
-menu = ReplyKeyboardMarkup(resize_keyboard=True, keyboard=[
-    [KeyboardButton(text="🎬 Kino qidirish"), KeyboardButton(text="🛒 Do'kon")],
-    [KeyboardButton(text="📞 Yordam")],
-])
+B_SEARCH, B_SHOP, B_HELP, B_PANEL = "🎬 Kino qidirish", "🛒 Do'kon", "📞 Yordam", "⚙️ Admin panel"
+A_ADD, A_POST, A_DEL, A_PRICE = "➕ Kino qo'shish", "📤 Kanalga post", "🗑 Kino o'chirish", "💰 Narxlar"
+A_STAT, A_BACKUP, A_TEST, A_BACK = "📊 Statistika", "💾 Zaxira", "🔍 Kanal tekshiruvi", "⬅️ Orqaga"
+
+
+def reply(*rows):
+    return ReplyKeyboardMarkup(resize_keyboard=True, keyboard=[
+        [KeyboardButton(text=t) for t in row] for row in rows])
+
+
+def menu(user_id):
+    rows = [[B_SEARCH, B_SHOP], [B_HELP]]
+    if user_id == ADMIN_ID:
+        rows.append([B_PANEL])
+    return reply(*rows)
+
+
+panel = reply([A_ADD, A_POST], [A_DEL, A_PRICE], [A_STAT, A_BACKUP], [A_TEST, A_BACK])
 
 
 def kb(rows):
@@ -94,6 +137,7 @@ async def init_db():
     CREATE TABLE IF NOT EXISTS users(id BIGINT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS movies(code TEXT PRIMARY KEY, file_id TEXT, title TEXT, info TEXT);
     CREATE TABLE IF NOT EXISTS passed(user_id BIGINT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS prices(key TEXT PRIMARY KEY, price BIGINT);
     CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id BIGINT,
         product TEXT, target TEXT, status TEXT DEFAULT 'new');
     """)
@@ -122,29 +166,34 @@ async def gate(bot: Bot, user_id: int):
     return False
 
 
-async def animate(m: Message):
-    frames = ["🎬", "🍿 Zal tayyorlanmoqda...\n▰▱▱▱▱ 20%",
-              "🎞 Plyonka qo'yilmoqda...\n▰▰▰▱▱ 60%",
-              "💡 Chiroqlar o'chyapti...\n▰▰▰▰▱ 80%",
-              "✨ Tayyor!\n▰▰▰▰▰ 100%"]
-    msg = await m.answer(frames[0])
+async def play(bot: Bot, chat_id: int, frames, delay=0.5):
+    """Bitta xabarni kadrma-kadr o'zgartirib animatsiya qiladi."""
     try:
+        msg = await bot.send_message(chat_id, frames[0])
         for frame in frames[1:]:
-            await asyncio.sleep(0.7)
+            await asyncio.sleep(delay)
             await msg.edit_text(frame)
-        await asyncio.sleep(0.5)
-        await msg.edit_text(f"🌟 <b>Xush kelibsiz, {escape(m.from_user.first_name)}!</b>\n"
-                            "🎥 Kinolar olamiga marhamat.")
-    except TelegramAPIError:
-        pass
+    except TelegramAPIError as e:
+        print(f"Animatsiya: {e}")
+
+
+def bar(title, icons="🎞🍿🎬✨"):
+    return [f"{icon} {title}\n{'🟩' * n}{'⬜' * (4 - n)} {n * 25}%"
+            for n, icon in enumerate(icons, 1)]
 
 
 @dp.message(CommandStart())
 async def start(m: Message, state: FSMContext, bot: Bot):
     await state.clear()
     await db.execute("INSERT INTO users VALUES($1) ON CONFLICT DO NOTHING", m.from_user.id)
-    await animate(m)
-    await m.answer("👇 Bo'limni tanlang yoki kino kodini yuboring.", reply_markup=menu)
+    name = escape(m.from_user.first_name)
+    await play(bot, m.chat.id, [
+        "🚀", "🎬 K I N O", "🎬 K I N O  B O T 🍿",
+        *bar("Zal tayyorlanmoqda...", "💺🍿🎞💡"),
+        "🎆 ✨ 🎇 ✨ 🎆",
+        f"🌟 <b>Xush kelibsiz, {name}!</b> 🌟\n\n🎥 Eng sara kinolar\n⭐ Stars, 💎 Premium, 🎁 Gift",
+    ], 0.45)
+    await m.answer("👇 Bo'limni tanlang yoki kino kodini yuboring.", reply_markup=menu(m.from_user.id))
     await gate(bot, m.from_user.id)
 
 
@@ -154,68 +203,176 @@ async def check(c: CallbackQuery, bot: Bot):
         return await c.answer("❗ Avval asosiy kanalga a'zo bo'ling", show_alert=True)
     await db.execute("INSERT INTO passed VALUES($1) ON CONFLICT DO NOTHING", c.from_user.id)
     await c.answer("✅ Tasdiqlandi")
-    await bot.send_message(c.from_user.id, "🎉 Rahmat! Endi kino kodini yuboring.")
+    await play(bot, c.from_user.id, ["🔓", "✨ Tekshirilmoqda...", "🎉 Rahmat! Endi kino kodini yuboring."])
 
 
-# ADMIN: to'liq videoga izoh:  /add 101 | Kino nomi | Qisqacha mazmuni
-@dp.message(F.video, Command("add"), F.from_user.id == ADMIN_ID)
-async def add_movie(m: Message, command: CommandObject, state: FSMContext):
-    parts = [p.strip() for p in (command.args or "").split("|", 2)]
-    if len(parts) != 3 or not all(parts):
-        return await m.answer("Format: /add 101 | Kino nomi | Qisqacha mazmuni")
-    code, title, info = parts
-    await state.set_state(Add.clip)
-    await state.update_data(code=code, file_id=m.video.file_id,
-                            title=title[:100], info=info[:600])
-    await m.answer("✂️ Endi qisqa parcha (video) yuboring. Bekor qilish: /cancel")
-
-
+# ---------- Umumiy ----------
 @dp.message(Command("cancel"))
+@dp.message(F.text == A_BACK)
 async def cancel(m: Message, state: FSMContext):
     await state.clear()
-    await m.answer("Bekor qilindi.", reply_markup=menu)
+    await m.answer("🏠 Bosh menyu", reply_markup=menu(m.from_user.id))
 
 
-@dp.message(Add.clip, F.video)
-async def add_clip(m: Message, state: FSMContext, bot: Bot):
-    d = await state.get_data()
-    await db.execute(
-        "INSERT INTO movies VALUES($1,$2,$3,$4) ON CONFLICT(code) "
-        "DO UPDATE SET file_id=$2, title=$3, info=$4",
-        d["code"], d["file_id"], d["title"], d["info"])
+@dp.message(F.text == B_SEARCH)
+async def search(m: Message, state: FSMContext, bot: Bot):
     await state.clear()
-    me = await bot.me()
-    try:
-        await bot.send_video(
-            MAIN_ID, m.video.file_id,
-            caption=f"🎬 <b>{escape(d['title'])}</b>\n\n📝 {escape(d['info'])}\n\n"
-                    f"🔑 Kino kodi: <code>{escape(d['code'])}</code>",
-            reply_markup=kb([btn("🍿 Kinoni ko'rish", url=f"https://t.me/{me.username}")]))
-        await m.answer("✅ Kino saqlandi va asosiy kanalga joylandi.")
-    except TelegramAPIError as e:
-        await m.answer(f"Kino saqlandi, lekin kanalga chiqmadi: {escape(str(e))}")
+    await play(bot, m.chat.id, ["🔍", "🔎 Qidiruv tayyorlanmoqda...", "🎯 <b>Kino kodini yuboring:</b>"])
 
 
-@dp.message(Command("del"), F.from_user.id == ADMIN_ID)
-async def del_movie(m: Message, command: CommandObject):
-    res = await db.execute("DELETE FROM movies WHERE code=$1", (command.args or "").strip())
-    await m.answer("🗑 O'chirildi" if res != "DELETE 0" else "Bunday kod yo'q")
+@dp.message(F.text == B_HELP)
+async def help_(m: Message, state: FSMContext, bot: Bot):
+    await state.clear()
+    await play(bot, m.chat.id, ["📞", "📲 Bog'lanmoqda...", f"👨‍💻 Admin: {escape(ADMIN_USER)}"])
 
 
-@dp.message(Command("stat"), F.from_user.id == ADMIN_ID)
+# ---------- Do'kon ----------
+async def price_of(key):
+    value = await db.fetchval("SELECT price FROM prices WHERE key=$1", key)
+    return value if value is not None else PRODUCTS[key][2]
+
+
+def categories():
+    return kb([btn(title, f"cat:{key}") for key, title in CATEGORIES.items()])
+
+
+@dp.message(F.text == B_SHOP)
+async def shop(m: Message, state: FSMContext, bot: Bot):
+    await state.clear()
+    await play(bot, m.chat.id, ["🛒", "🛍 Do'kon ochilmoqda...", "🎉 Do'konga xush kelibsiz!"])
+    await m.answer("👇 Bo'limni tanlang:", reply_markup=categories())
+
+
+@dp.callback_query(F.data.startswith("cat:"))
+async def category(c: CallbackQuery):
+    cat = c.data.split(":")[1]
+    rows = []
+    for key, (group, name, _) in PRODUCTS.items():
+        if group == cat:
+            price = await price_of(key)
+            label = f"{price:,} so'm".replace(",", " ") if price else "tez orada"
+            rows.append(btn(f"{name} — {label}", f"buy:{key}"))
+    await c.answer()
+    await c.message.edit_text(f"{CATEGORIES.get(cat, '')} bo'limi:",
+                              reply_markup=kb(rows + [btn("⬅️ Orqaga", "shop")]))
+
+
+@dp.callback_query(F.data == "shop")
+async def back_shop(c: CallbackQuery):
+    await c.answer()
+    await c.message.edit_text("👇 Bo'limni tanlang:", reply_markup=categories())
+
+
+@dp.callback_query(F.data.startswith("buy:"))
+async def buy(c: CallbackQuery, state: FSMContext, bot: Bot):
+    key = c.data.split(":")[1]
+    if key not in PRODUCTS or not await price_of(key):
+        return await c.answer("⏳ Bu mahsulot tez orada sotuvga chiqadi", show_alert=True)
+    await c.answer()
+    await state.set_state(Order.target)
+    await state.update_data(product=key, price=await price_of(key))
+    await play(bot, c.from_user.id, ["📝", "✍️ Buyurtma ochilmoqda...",
+                                     "👤 <b>Kimga olinadi? @username yuboring:</b>"])
+
+
+@dp.message(Order.target, F.text)
+async def target(m: Message, state: FSMContext, bot: Bot):
+    d = await state.update_data(target=m.text[:64])
+    await state.set_state(Order.receipt)
+    await play(bot, m.chat.id, bar("To'lov ma'lumoti tayyorlanmoqda...", "🧾💳💰✅") + [
+        f"{PRODUCTS[d['product']][1]} → {escape(d['target'])}\n💰 {d['price']} so'm\n"
+        f"💳 <code>{escape(CARD)}</code>\n\n📸 To'lab, chek rasmini yuboring."], 0.4)
+
+
+@dp.message(Order.receipt, F.photo)
+async def receipt(m: Message, state: FSMContext, bot: Bot):
+    d = await state.get_data()
+    await state.clear()
+    name = PRODUCTS[d["product"]][1]
+    oid = await db.fetchval(
+        "INSERT INTO orders(user_id,product,target) VALUES($1,$2,$3) RETURNING id",
+        m.from_user.id, name, d["target"])
+    await bot.send_photo(
+        ADMIN_ID, m.photo[-1].file_id,
+        caption=f"🧾 Buyurtma #{oid}\n{name} - {d['price']} so'm\nKimga: {escape(d['target'])}",
+        reply_markup=kb([btn("✅ Bajarildi", f"ok:{oid}"), btn("❌ Rad etish", f"no:{oid}")]))
+    await play(bot, m.chat.id, ["📤", "📨 Chek yuborilmoqda...",
+                                f"🎉 Buyurtma #{oid} qabul qilindi. Admin tekshiradi."])
+
+
+@dp.callback_query(F.data.regexp(r"^(ok|no):\d+$"), F.from_user.id == ADMIN_ID)
+async def decide(c: CallbackQuery, bot: Bot):
+    action, oid = c.data.split(":")
+    user_id = await db.fetchval(
+        "UPDATE orders SET status=$1 WHERE id=$2 AND status='new' RETURNING user_id",
+        action, int(oid))
+    if not user_id:
+        return await c.answer("Allaqachon ko'rilgan")
+    await c.answer("Tayyor")
+    await c.message.edit_reply_markup(reply_markup=None)
+    text = "✅ bajarildi 🎊" if action == "ok" else f"❌ rad etildi. Admin: {escape(ADMIN_USER)}"
+    await play(bot, user_id, ["📦", "⏳ Buyurtma holati yangilanmoqda...", f"Buyurtma #{oid} {text}"])
+
+
+# ---------- Admin panel ----------
+admin = F.from_user.id == ADMIN_ID
+
+
+@dp.message(F.text == B_PANEL, admin)
+@dp.message(Command("admin"), admin)
+async def open_panel(m: Message, state: FSMContext, bot: Bot):
+    await state.clear()
+    await play(bot, m.chat.id, ["🔐", "🔓 Panel ochilmoqda...", "👑 Xush kelibsiz, admin!"], 0.4)
+    await m.answer("👇 Amalni tanlang:", reply_markup=panel)
+
+
+@dp.message(F.text == A_ADD, admin)
+async def add_begin(m: Message, state: FSMContext):
+    await state.clear()
+    await state.set_state(Add.video)
+    await m.answer("1/5 🎬 To'liq kinoni yuboring (video yoki fayl). Bekor qilish: /cancel", reply_markup=panel)
+
+
+@dp.message(F.text == A_POST, admin)
+async def post_begin(m: Message, state: FSMContext):
+    await state.clear()
+    await state.set_state(Post.content)
+    await m.answer("📤 Kanalga chiqadigan postni yuboring: video parcha, rasm yoki matn. "
+                   "Izohiga mazmuni va kino kodini yozing.", reply_markup=panel)
+
+
+@dp.message(F.text == A_DEL, admin)
+async def del_begin(m: Message, state: FSMContext):
+    await state.clear()
+    await state.set_state(Admin.delete)
+    await m.answer("🗑 O'chiriladigan kino kodini yuboring:")
+
+
+@dp.message(F.text == A_PRICE, admin)
+async def price_begin(m: Message, state: FSMContext):
+    await state.clear()
+    await state.set_state(Admin.price)
+    lines = [f"<code>{k}</code>  {v[1]}: {await price_of(k)}" for k, v in PRODUCTS.items()]
+    await m.answer("💰 Narxlar:\n" + "\n".join(lines) +
+                   "\n\nO'zgartirish uchun yozing (har qatorda bittadan):\n<code>kod narx</code>\n"
+                   "Tugatish: /cancel")
+
+
+@dp.message(F.text == A_STAT, admin)
 async def stat(m: Message):
     u = await db.fetchval("SELECT COUNT(*) FROM users")
     k = await db.fetchval("SELECT COUNT(*) FROM movies")
     o = await db.fetchval("SELECT COUNT(*) FROM orders")
-    await m.answer(f"👥 Foydalanuvchi: {u}\n🎬 Kino: {k}\n🧾 Buyurtma: {o}")
+    await m.answer(f"📊 Statistika\n👥 Foydalanuvchi: {u}\n🎬 Kino: {k}\n🧾 Buyurtma: {o}")
 
 
-@dp.message(Command("backup"), F.from_user.id == ADMIN_ID)
+@dp.message(F.text == A_BACKUP, admin)
+@dp.message(Command("backup"), admin)
 async def backup(m: Message):
     await m.answer_document(FSInputFile(DB_PATH), caption="💾 Zaxira. Tiklash: shu faylga /restore izohi")
 
 
-@dp.message(F.document, Command("restore"), F.from_user.id == ADMIN_ID)
+@dp.message(F.document, Command("restore"), admin)
 async def restore(m: Message, bot: Bot):
     tmp = DB_PATH + ".new"
     await bot.download(m.document, tmp)
@@ -232,93 +389,137 @@ async def restore(m: Message, bot: Bot):
         os.remove(tmp)
 
 
-@dp.message(F.text == "🎬 Kino qidirish")
-async def search(m: Message, state: FSMContext):
-    await state.clear()
-    await m.answer("🔎 Kino kodini yuboring:")
+@dp.message(F.text == A_TEST, admin)
+async def diagnose(m: Message, bot: Bot):
+    try:
+        me = await bot.me()
+        member = await bot.get_chat_member(MAIN_ID, me.id)
+        main = "✅ bot admin" if member.status == "administrator" else "❌ bot admin emas"
+    except TelegramAPIError as e:
+        main = f"❌ {escape(str(e))}"
+    await db.execute("DELETE FROM passed WHERE user_id=$1", m.from_user.id)
+    await m.answer(f"📢 Asosiy kanal {escape(str(MAIN_ID))}: {main}\n"
+                   f"➕ Zayavka linklari: {len(CHANNELS)} ta\n\n"
+                   "🔄 Obunangiz qayta tiklandi, /start bosib sinang.")
 
 
-@dp.message(F.text == "📞 Yordam")
-async def help_(m: Message, state: FSMContext):
-    await state.clear()
-    await m.answer(f"👨‍💻 Admin: {escape(ADMIN_USER)}")
+# --- kino qo'shish ---
+@dp.message(Add.video, F.video | F.document)
+async def add_video(m: Message, state: FSMContext):
+    file_id = m.video.file_id if m.video else "doc:" + m.document.file_id
+    await state.update_data(file_id=file_id)
+    await state.set_state(Add.code)
+    await m.answer("2/5 🔑 Kino kodini yozing (masalan 101):")
 
 
-@dp.message(F.text == "🛒 Do'kon")
-async def shop(m: Message, state: FSMContext):
-    await state.clear()
-    await m.answer("🛍 Mahsulotni tanlang:", reply_markup=kb(
-        [btn(f"{n} - {p} so'm", f"buy:{key}") for key, (n, p) in PRODUCTS.items()]))
+@dp.message(Add.code, F.text)
+async def add_code(m: Message, state: FSMContext):
+    code = m.text.strip()[:20]
+    old = await db.fetchval("SELECT title FROM movies WHERE code=$1", code)
+    if old:
+        return await m.answer(f"⚠️ Bu kod band: {escape(old)}. Boshqa kod yozing:")
+    await state.update_data(code=code)
+    await state.set_state(Add.title)
+    await m.answer("3/5 🏷 Kino nomini yozing:")
 
 
-@dp.callback_query(F.data.startswith("buy:"))
-async def buy(c: CallbackQuery, state: FSMContext, bot: Bot):
-    key = c.data.split(":")[1]
-    if key not in PRODUCTS:
-        return await c.answer("Mahsulot topilmadi")
-    await state.set_state(Order.target)
-    await state.update_data(product=key)
-    await bot.send_message(c.from_user.id, "👤 Kimga olinadi? @username yuboring:")
-    await c.answer()
+@dp.message(Add.title, F.text)
+async def add_title(m: Message, state: FSMContext):
+    await state.update_data(title=m.text[:100])
+    await state.set_state(Add.info)
+    await m.answer("4/5 📝 Qisqacha mazmunini yozing:")
 
 
-@dp.message(Order.target, F.text)
-async def target(m: Message, state: FSMContext):
-    d = await state.update_data(target=m.text[:64])
-    name, price = PRODUCTS[d["product"]]
-    await state.set_state(Order.receipt)
-    await m.answer(f"{name} → {escape(d['target'])}\n💰 {price} so'm\n"
-                   f"💳 <code>{escape(CARD)}</code>\n\n📸 To'lab, chek rasmini yuboring.")
+@dp.message(Add.info, F.text)
+async def add_info(m: Message, state: FSMContext):
+    await state.update_data(info=m.text[:600])
+    await state.set_state(Add.clip)
+    await m.answer("5/5 ✂️ Kanal uchun qisqa parcha (video) yuboring:")
 
 
-@dp.message(Order.receipt, F.photo)
-async def receipt(m: Message, state: FSMContext, bot: Bot):
+@dp.message(Add.clip, F.video)
+async def add_clip(m: Message, state: FSMContext, bot: Bot):
     d = await state.get_data()
-    name, price = PRODUCTS[d["product"]]
-    oid = await db.fetchval(
-        "INSERT INTO orders(user_id,product,target) VALUES($1,$2,$3) RETURNING id",
-        m.from_user.id, name, d["target"])
-    await bot.send_photo(
-        ADMIN_ID, m.photo[-1].file_id,
-        caption=f"🧾 Buyurtma #{oid}\n{name} - {price} so'm\nKimga: {escape(d['target'])}",
-        reply_markup=kb([btn("✅ Bajarildi", f"ok:{oid}"), btn("❌ Rad etish", f"no:{oid}")]))
+    await db.execute("INSERT INTO movies VALUES($1,$2,$3,$4)",
+                     d["code"], d["file_id"], d["title"], d["info"])
+    await play(bot, m.chat.id, bar("Kino saqlanmoqda...") + ["✅ Kino saqlandi!"], 0.4)
+    caption = (f"🎬 <b>{escape(d['title'])}</b>\n\n📝 {escape(d['info'])}\n\n"
+               f"🔑 Kino kodi: <code>{escape(d['code'])}</code>")
+    await m.answer_video(m.video.file_id, caption=caption)
+    await state.set_state(Post.confirm)
+    await state.set_data({"clip": m.video.file_id, "caption": caption})
+    await m.answer("👆 Kanalga joylaymizmi?", reply_markup=kb(
+        [btn("📤 Joylash", "post:yes"), btn("❌ Yo'q", "post:no")]))
+
+
+# --- kanalga post ---
+@dp.message(Post.content, F.video | F.photo | F.text)
+async def post_preview(m: Message, state: FSMContext):
+    await state.set_state(Post.confirm)
+    await state.set_data({"message_id": m.message_id})
+    await m.answer("Shu post kanalga joylansinmi?", reply_markup=kb(
+        [btn("📤 Joylash", "post:yes"), btn("❌ Yo'q", "post:no")]))
+
+
+@dp.callback_query(Post.confirm, F.data.startswith("post:"), admin)
+async def post_send(c: CallbackQuery, state: FSMContext, bot: Bot):
+    d = await state.get_data()
     await state.clear()
-    await m.answer(f"✅ Buyurtma #{oid} qabul qilindi. Admin tekshiradi.")
-
-
-@dp.callback_query(F.data.regexp(r"^(ok|no):\d+$"), F.from_user.id == ADMIN_ID)
-async def decide(c: CallbackQuery, bot: Bot):
-    action, oid = c.data.split(":")
-    user_id = await db.fetchval(
-        "UPDATE orders SET status=$1 WHERE id=$2 AND status='new' RETURNING user_id",
-        action, int(oid))
-    if not user_id:
-        return await c.answer("Allaqachon ko'rilgan")
-    await c.answer("Tayyor")
+    await c.answer()
     await c.message.edit_reply_markup(reply_markup=None)
-    text = "✅ bajarildi" if action == "ok" else f"❌ rad etildi. Admin: {escape(ADMIN_USER)}"
-    await bot.send_message(user_id, f"Buyurtma #{oid} {text}")
+    if c.data == "post:no":
+        return await c.message.edit_text("❌ Bekor qilindi.")
+    me = await bot.me()
+    button = kb([btn("🍿 Kinoni ko'rish", url=f"https://t.me/{me.username}")])
+    try:
+        if "clip" in d:
+            await bot.send_video(MAIN_ID, d["clip"], caption=d["caption"], reply_markup=button)
+        else:
+            await bot.copy_message(MAIN_ID, c.from_user.id, d["message_id"], reply_markup=button)
+    except TelegramAPIError as e:
+        return await c.message.answer(f"❌ Kanalga chiqmadi: {escape(str(e))}")
+    await play(bot, c.from_user.id, ["📡", "🚀 Kanalga uchyapti...", "🎉 Post kanalga joylandi!"])
 
 
-@dp.message(Order.receipt)
-async def need_photo(m: Message):
-    await m.answer("📸 Chekni rasm qilib yuboring yoki /cancel bosing.")
+@dp.message(Admin.delete, F.text)
+async def del_movie(m: Message, state: FSMContext):
+    res = await db.execute("DELETE FROM movies WHERE code=$1", m.text.strip())
+    await state.clear()
+    await m.answer("🗑 O'chirildi" if res != "DELETE 0" else "Bunday kod yo'q")
 
 
-@dp.message(Add.clip)
-async def need_clip(m: Message):
-    await m.answer("✂️ Parchani video qilib yuboring yoki /cancel bosing.")
+@dp.message(Admin.price, F.text)
+async def set_price(m: Message):
+    done = []
+    for line in m.text.splitlines():
+        parts = line.split(maxsplit=1)
+        value = parts[1].replace(" ", "") if len(parts) == 2 else ""
+        if parts and parts[0] in PRODUCTS and value.isdecimal() and len(value) < 12:
+            await db.execute("INSERT INTO prices VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET price=$2",
+                             parts[0], int(value))
+            done.append(f"{PRODUCTS[parts[0]][1]}: {value}")
+    await m.answer("✅ Saqlandi:\n" + "\n".join(done) if done else "Format: s50 12000")
 
 
-@dp.message(F.text)
+# ---------- Kino berish ----------
+@dp.message(StateFilter(None), F.text)
 async def get_movie(m: Message, bot: Bot):
     if not await gate(bot, m.from_user.id):
         return
     row = await db.fetchrow("SELECT * FROM movies WHERE code=$1", m.text.strip())
     if not row:
-        return await m.answer("❌ Bunday kodli kino topilmadi.")
-    await m.answer_video(row["file_id"],
-                         caption=f"🎬 <b>{escape(row['title'])}</b>\n\n📝 {escape(row['info'])}")
+        return await play(bot, m.chat.id, ["🔎", "😕 Bunday kodli kino topilmadi."])
+    await play(bot, m.chat.id, bar("Kino yuklanmoqda...") + ["🎉 Marhamat, yoqimli tomosha! 🍿"], 0.4)
+    caption = f"🎬 <b>{escape(row['title'])}</b>\n\n📝 {escape(row['info'])}"
+    if row["file_id"].startswith("doc:"):
+        await m.answer_document(row["file_id"][4:], caption=caption)
+    else:
+        await m.answer_video(row["file_id"], caption=caption)
+
+
+@dp.message()
+async def fallback(m: Message):
+    await m.answer("🤔 Hozir boshqa narsa kutilyapti. Bekor qilish: /cancel")
 
 
 async def health(request):

@@ -518,6 +518,8 @@ def poster_id(m: Message):
         return m.photo[-1].file_id
     if m.video and m.video.thumbnail:
         return m.video.thumbnail.file_id
+    if m.document and m.document.thumbnail:
+        return m.document.thumbnail.file_id
     return None
 
 
@@ -527,31 +529,77 @@ def caption_code(text):
     return found.group(1) if found else None
 
 
-async def save_poster(code, file_id):
-    if not (code and file_id) or not await db.fetchval("SELECT 1 FROM movies WHERE code=$1", code):
+async def save_poster(code, file_id, force=False):
+    if not (code and file_id):
+        return False
+    if not force and not await db.fetchval("SELECT 1 FROM movies WHERE code=$1", code):
         return False
     await db.execute("INSERT INTO posters VALUES($1,$2) ON CONFLICT(code) DO UPDATE SET file_id=$2",
                      code, file_id)
     return True
 
 
-KOD_LINE = re.compile(r"(?i)^\s*kino\s+kod(?:i)?\b|^\s*kod(?:i)?\b")
+CODE_LINE = re.compile(r"(?i)\bkod(?:i)?\b\s*[:#\-]?\s*\w+")
+PROMO_LINE = re.compile(r"(?i)@\w{3,}|t\.me/|telegram\.me/|bizning\s+(?:bot|kanal|sahifa)"
+                        r"|^\W*yuklash\s*:\s*\d+\s*$")
+MOVIE_FOOTER = os.getenv("MOVIE_FOOTER", "").strip()  # ixtiyoriy: o'zingizning bot/kanal manzilingiz
+
+
+def clean_info(text):
+    """Boshqa bot/kanal manzillari, havolalari va ularning statistikasi yozilgan qatorlarni olib tashlaydi."""
+    lines = [ln for ln in (text or "").split("\n") if not PROMO_LINE.search(ln)]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def parse_caption(caption):
+    """Izohdan (kod, nom, mazmun) ajratadi. Kod qatori va boshqa bot reklamasi olib tashlanadi.
+    Namuna: '#Kino kodi 4646 / O'q o'tmas / Armor (2024) / Video: 1080p ...'"""
+    lines = (caption or "").replace("\r", "").split("\n")
+    code, kept, found = caption_code(caption), [], False
+    for ln in lines:
+        if not found and code and CODE_LINE.search(ln):
+            found = True
+            continue
+        if PROMO_LINE.search(ln):
+            continue
+        kept.append(ln.strip())
+    paras, cur = [], []
+    for ln in kept + [""]:
+        if ln:
+            cur.append(ln)
+        elif cur:
+            paras.append(cur)
+            cur = []
+    if not paras:
+        return code, "", ""
+    if len(paras) == 1:  # bo'sh qator yo'q: birinchi qator nom, qolgani mazmun
+        return code, paras[0][0], "\n".join(paras[0][1:])
+    head = paras[0]
+    title, first_rest = (" · ".join(head), []) if len(head) <= 2 else (head[0], head[1:])
+    info = "\n\n".join("\n".join(x) for x in ([first_rest] if first_rest else []) + paras[1:])
+    return code, title, info
 
 
 async def register_storage_movie(bot: Bot, m: Message):
     """Ombor kanaliga tashlangan kino. Izohda "Kod 1" bo'lsa shu kod, bo'lmasa post raqami kod bo'ladi."""
     file_id = m.video.file_id if m.video else "doc:" + m.document.file_id
     media = m.video or m.document
-    custom = caption_code(m.caption)
+    custom, title, info = parse_caption(m.caption)
     code = custom or str(m.message_id)
-    rest = [x.strip() for x in (m.caption or "").split("\n") if x.strip() and not KOD_LINE.match(x)]
-    title = (rest[0] if rest else getattr(media, "file_name", None) or "Kino")[:100]
-    info = "\n".join(rest[1:])[:600]
+    title = (title or getattr(media, "file_name", None) or "Kino")[:100]
+    info = info[:600]
     if await db.fetchval("SELECT 1 FROM movies WHERE code=$1", code):
         return await bot.send_message(
             ADMIN_ID, f"⚠️ Omborga tushdi, lekin <code>{escape(code)}</code> kodi band. "
                       "Izohga boshqa kod yozib, kinoni qayta tashlang.")
     await db.execute("INSERT INTO movies VALUES($1,$2,$3,$4)", code, file_id, title, info)
+    await save_poster(code, poster_id(m))  # videoning muqovasi ilovada rasm bo'lib chiqadi
+    cleaned = "\n".join(ln for ln in (m.caption or "").split("\n") if not PROMO_LINE.search(ln)).strip()
+    if m.caption and cleaned != m.caption.strip():
+        try:  # ombor kanalidagi postdan ham boshqa bot reklamasini olib tashlaymiz (bot admin bo'lsa)
+            await bot.edit_message_caption(chat_id=m.chat.id, message_id=m.message_id, caption=cleaned)
+        except TelegramAPIError:
+            pass
     await do_backup(bot)
     note = ("" if custom else "\n(Bu kod post raqami: baza butunlay o'chsa ham ishlaydi.)")
     await bot.send_message(
@@ -567,9 +615,11 @@ async def storage_post(m: Message, bot: Bot):
 
 # Kanalga o'zingiz to'g'ridan-to'g'ri post tashlasangiz ham rasm ilovaga tushadi
 @dp.channel_post(F.photo | F.video)
+@dp.edited_channel_post(F.photo | F.video)
 async def channel_poster(m: Message):
     if m.chat.id == MAIN_ID or (m.chat.username and f"@{m.chat.username}".lower() == str(MAIN_ID).lower()):
-        await save_poster(caption_code(m.caption), poster_id(m))
+        # force: asosiy kanal posti kinodan oldin tushgan bo'lsa ham rasm saqlanadi
+        await save_poster(caption_code(m.caption), poster_id(m), force=True)
 
 
 # --- kino qo'shish ---
@@ -691,7 +741,10 @@ async def deliver(bot: Bot, user_id: int, code: str):
         return False
     await play(bot, user_id, bar("Kino yuklanmoqda...") + ["🍿 <b>Chiroqlar o'chdi...</b> 🌑",
                                                           "🎉 Marhamat, yoqimli tomosha! 🍿"], 0.4, FIRE)
-    caption = f"🎬 <b>{escape(row['title'])}</b>\n\n📝 {escape(row['info'])}"
+    info = clean_info(row["info"])
+    caption = f"🎬 <b>{escape(row['title'])}</b>" + (f"\n\n📝 {escape(info)}" if info else "")
+    if MOVIE_FOOTER:
+        caption += f"\n\n{escape(MOVIE_FOOTER)}"
     if row["file_id"].startswith("doc:"):
         await bot.send_document(user_id, row["file_id"][4:], caption=caption)
     else:
@@ -816,6 +869,70 @@ async def api_action(request):
         return answer(False, "⚠️ Yuborilmadi, qayta urinib ko'ring")
 
 
+# ---- Eski kinolarni tuzatish: nom va rasm ----
+OLD_TITLE = re.compile(r"(?i)^\s*#?\s*(?:kino\s+)?kod(?:i)?\b")
+_tasks: list = []
+
+
+async def fix_old_titles():
+    """Nomi "#Kino kodi 4646" bo'lib qolgan eski kinolarni to'g'ri nomga o'tkazadi."""
+    for r in db.con.execute("SELECT code, title, info FROM movies").fetchall():
+        if not OLD_TITLE.match(r["title"] or ""):
+            continue
+        _, title, info = parse_caption((r["title"] or "") + "\n" + (r["info"] or ""))
+        if title:
+            await db.execute("UPDATE movies SET title=$1, info=$2 WHERE code=$3",
+                             title[:100], info[:600], r["code"])
+
+
+async def clean_all_info():
+    """Bazadagi eski kinolarning mazmunidan boshqa bot reklamasini o'chiradi."""
+    for r in db.con.execute("SELECT code, info FROM movies").fetchall():
+        new = clean_info(r["info"])
+        if new != (r["info"] or ""):
+            await db.execute("UPDATE movies SET info=$1 WHERE code=$2", new, r["code"])
+
+
+async def thumb_of(bot: Bot, file_id: str):
+    """Videoni adminga jimgina yuborib, muqovasini oladi va xabarni o'chiradi (qayta yuklanmaydi)."""
+    raw = file_id[4:] if file_id.startswith("doc:") else file_id
+    sends = [bot.send_document, bot.send_video] if file_id.startswith("doc:") else [bot.send_video, bot.send_document]
+    for send in sends:
+        try:
+            msg = await send(ADMIN_ID, raw, disable_notification=True)
+        except TelegramAPIError:
+            continue
+        media = msg.video or msg.document
+        th = media.thumbnail.file_id if media and media.thumbnail else None
+        try:
+            await bot.delete_message(ADMIN_ID, msg.message_id)
+        except TelegramAPIError:
+            pass
+        return th
+    return None
+
+
+async def backfill_posters(bot: Bot):
+    """Rasmi yo'q kinolarning muqovasini topib saqlaydi. Topilmasa belgi qo'yadi, qayta urinmaydi."""
+    rows = db.con.execute("SELECT m.code, m.file_id FROM movies m LEFT JOIN posters p ON p.code=m.code "
+                          "WHERE p.code IS NULL").fetchall()
+    found = 0
+    for r in rows:
+        th = await thumb_of(bot, r["file_id"])
+        await db.execute("INSERT INTO posters VALUES($1,$2) ON CONFLICT(code) DO NOTHING", r["code"], th or "")
+        found += bool(th)
+        await asyncio.sleep(1.2)
+    return found, len(rows)
+
+
+@dp.message(Command("posterlar"), admin)
+async def posters_cmd(m: Message, bot: Bot):
+    await db.execute("DELETE FROM posters WHERE file_id=''")  # oldin topilmaganlarni qayta urinish
+    await m.answer("🖼 Kino rasmlari qidirilmoqda...")
+    found, total = await backfill_posters(bot)
+    await m.answer(f"✅ {total} ta kinodan {found} tasining rasmi topildi.")
+
+
 # ---- Avtomatik zaxira: baza Telegram orqali saqlanadi va o'zi tiklanadi ----
 BACKUP_GAP = int(os.getenv("BACKUP_MINUTES", "20")) * 60
 _last_hash = None
@@ -910,6 +1027,9 @@ async def main():
         except TelegramAPIError as e:
             print("Ombor kanali topilmadi (bot admin ekanini tekshiring):", e)
     await auto_restore(bot)
+    await fix_old_titles()
+    await clean_all_info()
+    _tasks.append(asyncio.create_task(backfill_posters(bot)))
     app = web.Application(client_max_size=6 * 1024 * 1024)
     app["bot"] = bot
     app.router.add_get("/", health)

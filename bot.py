@@ -48,6 +48,27 @@ if MAIN_ID.startswith("@+"):
 if MAIN_ID.startswith("-"):
     MAIN_ID = int(MAIN_ID)
 DB_PATH = os.getenv("DB_PATH", "bot.db")
+# To'liq kinolar saqlanadigan yopiq kanal (ixtiyoriy). Bot unda admin bo'lishi kerak.
+def parse_channel(v):
+    """ID, @nom, t.me/nom yoki t.me/c/123/5 (yopiq kanal post linki) -> ID yoki @nom."""
+    v = v.strip().strip("\"'")
+    if not v:
+        return None
+    if re.fullmatch(r"-\d+", v):
+        return int(v)
+    if v.isdigit():
+        return int("-100" + v)
+    m = re.search(r"t\.me/c/(\d+)", v)
+    if m:
+        return int("-100" + m.group(1))
+    if "t.me/+" in v or "joinchat" in v or v.startswith("+"):
+        raise SystemExit("Taklif linkidan kanal ID si aniqlanmaydi. Kanaldagi biror postning linkini "
+                         "(t.me/c/123.../5) yoki -100... ID ni kiriting")
+    return "@" + v.rstrip("/").split("/")[-1].lstrip("@")
+
+
+STORAGE_REF = parse_channel(os.getenv("STORAGE_CHANNEL_ID", ""))
+STORAGE_ID = STORAGE_REF if isinstance(STORAGE_REF, int) else None
 # Render bu manzilni o'zi beradi
 APP_URL = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
 APP_URL = APP_URL + "/app" if APP_URL else ""
@@ -432,8 +453,11 @@ async def stat(m: Message):
 
 @dp.message(F.text == A_BACKUP, admin)
 @dp.message(Command("backup"), admin)
-async def backup(m: Message):
-    await m.answer_document(FSInputFile(DB_PATH), caption="💾 Zaxira. Tiklash: shu faylga /restore izohi")
+async def backup(m: Message, bot: Bot):
+    global _last_hash
+    _last_hash = None  # qo'lda bosilganda har doim yangi zaxira yuboriladi va yopishtiriladi
+    await do_backup(bot)
+    await m.answer("💾 Zaxira yuborildi va yopishtirildi. Qo'lda tiklash: shu faylga /restore izohi")
 
 
 @dp.message(F.document, Command("restore"), admin)
@@ -497,6 +521,30 @@ async def save_poster(code, file_id):
     return True
 
 
+async def register_storage_movie(bot: Bot, m: Message):
+    """Ombor kanaliga tashlangan kino: kod = post raqami. Baza o'chsa ham shu kod bilan topiladi."""
+    code = str(m.message_id)
+    media = m.video or m.document
+    file_id = m.video.file_id if m.video else "doc:" + m.document.file_id
+    lines = (m.caption or "").strip().split("\n", 1)
+    title = (lines[0].strip() or getattr(media, "file_name", None) or "Kino")[:100]
+    info = (lines[1].strip() if len(lines) > 1 else "")[:600]
+    if await db.fetchval("SELECT 1 FROM movies WHERE code=$1", code):
+        return await bot.send_message(
+            ADMIN_ID, f"⚠️ Omborga tushdi, lekin <code>{code}</code> kodi bazada band. "
+                      "Eski kinoni o'chiring yoki shu kinoni qayta tashlang.")
+    await db.execute("INSERT INTO movies VALUES($1,$2,$3,$4)", code, file_id, title, info)
+    await do_backup(bot)
+    await bot.send_message(
+        ADMIN_ID, f"🎬 <b>{escape(title)}</b> omborga saqlandi.\n"
+                  f"🔑 Kino kodi: <code>{code}</code>\n\nAsosiy kanal postiga shu kodni yozing.")
+
+
+@dp.channel_post(lambda m: STORAGE_ID is not None and m.chat.id == STORAGE_ID, F.video | F.document)
+async def storage_post(m: Message, bot: Bot):
+    await register_storage_movie(bot, m)
+
+
 # Kanalga o'zingiz to'g'ridan-to'g'ri post tashlasangiz ham rasm ilovaga tushadi
 @dp.channel_post(F.photo | F.video)
 async def channel_poster(m: Message):
@@ -544,6 +592,7 @@ async def add_clip(m: Message, state: FSMContext, bot: Bot):
     await db.execute("INSERT INTO movies VALUES($1,$2,$3,$4)",
                      d["code"], d["file_id"], d["title"], d["info"])
     await save_poster(d["code"], poster_id(m))
+    await do_backup(bot)  # yangi kino darhol zaxiraga tushadi
     await play(bot, m.chat.id, bar("Kino saqlanmoqda...") + ["✅ Kino saqlandi!"], 0.4)
     caption = (f"🎬 <b>{escape(d['title'])}</b>\n\n📝 {escape(d['info'])}\n\n"
                f"🔑 Kino kodi: <code>{escape(d['code'])}</code>")
@@ -586,10 +635,11 @@ async def post_send(c: CallbackQuery, state: FSMContext, bot: Bot):
 
 
 @dp.message(Admin.delete, F.text)
-async def del_movie(m: Message, state: FSMContext):
+async def del_movie(m: Message, state: FSMContext, bot: Bot):
     res = await db.execute("DELETE FROM movies WHERE code=$1", m.text.strip())
     await db.execute("DELETE FROM posters WHERE code=$1", m.text.strip())
     await db.execute("DELETE FROM media WHERE kind='m' AND ref=$1", m.text.strip())
+    await do_backup(bot)
     await state.clear()
     await m.answer("🗑 O'chirildi" if res != "DELETE 0" else "Bunday kod yo'q")
 
@@ -611,6 +661,13 @@ async def set_price(m: Message):
 async def deliver(bot: Bot, user_id: int, code: str):
     row = await db.fetchrow("SELECT * FROM movies WHERE code=$1", code)
     if not row:
+        # Baza o'chib ketgan bo'lsa ham: kod = ombor kanalidagi post raqami
+        if STORAGE_ID and code.isdigit():
+            try:
+                await bot.copy_message(user_id, STORAGE_ID, int(code))
+                return True
+            except TelegramAPIError:
+                pass
         return False
     await play(bot, user_id, bar("Kino yuklanmoqda...") + ["🍿 <b>Chiroqlar o'chdi...</b> 🌑",
                                                           "🎉 Marhamat, yoqimli tomosha! 🍿"], 0.4, FIRE)
@@ -739,6 +796,84 @@ async def api_action(request):
         return answer(False, "⚠️ Yuborilmadi, qayta urinib ko'ring")
 
 
+# ---- Avtomatik zaxira: baza Telegram orqali saqlanadi va o'zi tiklanadi ----
+BACKUP_GAP = int(os.getenv("BACKUP_MINUTES", "20")) * 60
+_last_hash = None
+_pins: list = []
+
+
+async def db_empty():
+    users = await db.fetchval("SELECT COUNT(*) FROM users")
+    movies = await db.fetchval("SELECT COUNT(*) FROM movies")
+    return not users and not movies
+
+
+async def auto_restore(bot: Bot):
+    """Baza bo'sh bo'lsa (Render o'chirib yuborgan), oxirgi yopishtirilgan zaxiradan tiklaydi."""
+    if not await db_empty():
+        return
+    tmp = DB_PATH + ".auto"
+    try:
+        chat = await bot.get_chat(ADMIN_ID)
+        pm = chat.pinned_message
+        if not pm or not pm.document:
+            print("Zaxira topilmadi, bo'sh baza bilan boshlandi")
+            return
+        await bot.download(pm.document, tmp)
+        src = sqlite3.connect(tmp)
+        try:
+            src.execute("SELECT COUNT(*) FROM movies")
+            src.backup(db.con)
+        finally:
+            src.close()
+        await init_db()
+        _pins.append(pm.message_id)
+        await bot.send_message(ADMIN_ID, "♻️ Bot qayta ishga tushdi, baza oxirgi zaxiradan tiklandi.")
+    except (TelegramAPIError, sqlite3.Error, OSError) as e:
+        print("Avto-tiklash xatosi:", e)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+async def do_backup(bot: Bot):
+    """O'zgargan bo'lsa bazani adminga yuboradi va yopishtiradi. Bo'sh bazani hech qachon yubormaydi."""
+    global _last_hash
+    if await db_empty():
+        return
+    tmp = DB_PATH + ".snap"
+    try:
+        dst = sqlite3.connect(tmp)
+        try:
+            db.con.backup(dst)
+        finally:
+            dst.close()
+        with open(tmp, "rb") as f:
+            h = hashlib.sha256(f.read()).hexdigest()
+        if h == _last_hash:
+            return
+        msg = await bot.send_document(
+            ADMIN_ID, FSInputFile(tmp, filename=time.strftime("bot-%Y%m%d-%H%M.db")),
+            caption="💾 Avto-zaxira", disable_notification=True)
+        await bot.pin_chat_message(ADMIN_ID, msg.message_id, disable_notification=True)
+        _last_hash = h
+        _pins.append(msg.message_id)
+        while len(_pins) > 3:
+            await bot.unpin_chat_message(ADMIN_ID, _pins.pop(0))
+    except (TelegramAPIError, sqlite3.Error, OSError) as e:
+        print("Zaxira xatosi:", e)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+async def backup_loop(bot: Bot):
+    await asyncio.sleep(60)
+    while True:
+        await do_backup(bot)
+        await asyncio.sleep(BACKUP_GAP)
+
+
 async def health(request):
     return web.Response(text="OK")
 
@@ -748,6 +883,13 @@ async def main():
 
     # Render Web Service port ochiq bo'lishini talab qiladi
     bot = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode="HTML"))
+    global STORAGE_ID
+    if isinstance(STORAGE_REF, str):  # ochiq kanal: @nom -> ID
+        try:
+            STORAGE_ID = (await bot.get_chat(STORAGE_REF)).id
+        except TelegramAPIError as e:
+            print("Ombor kanali topilmadi (bot admin ekanini tekshiring):", e)
+    await auto_restore(bot)
     app = web.Application(client_max_size=6 * 1024 * 1024)
     app["bot"] = bot
     app.router.add_get("/", health)
@@ -764,7 +906,17 @@ async def main():
     if APP_URL:
         await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(
             text="Kino va Do'kon", web_app=WebAppInfo(url=APP_URL)))
-    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    task = asyncio.create_task(backup_loop(bot))
+    try:
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        # Render o'chirayotganda oxirgi o'zgarishlarni ham saqlab qolamiz
+        task.cancel()
+        last = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode="HTML"))
+        try:
+            await do_backup(last)
+        finally:
+            await last.session.close()
 
 
 if __name__ == "__main__":

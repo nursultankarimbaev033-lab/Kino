@@ -483,14 +483,24 @@ async def restore(m: Message, bot: Bot):
 
 @dp.message(F.text == A_TEST, admin)
 async def diagnose(m: Message, bot: Bot):
+    me = await bot.me()
     try:
-        me = await bot.me()
         member = await bot.get_chat_member(MAIN_ID, me.id)
         main = "✅ bot admin" if member.status == "administrator" else "❌ bot admin emas"
     except TelegramAPIError as e:
         main = f"❌ {escape(str(e))}"
+    if STORAGE_ID:
+        try:
+            st = await bot.get_chat_member(STORAGE_ID, me.id)
+            store = "✅ bot admin" if st.status == "administrator" else "❌ bot admin emas"
+        except TelegramAPIError as e:
+            store = f"❌ {escape(str(e))}"
+        store = f"{STORAGE_ID}: {store}"
+    else:
+        store = "❌ o'rnatilmagan (STORAGE_CHANNEL_ID)"
     await db.execute("DELETE FROM passed WHERE user_id=$1", m.from_user.id)
     await m.answer(f"📢 Asosiy kanal {escape(str(MAIN_ID))}: {main}\n"
+                   f"🗄 Ombor kanali {store}\n"
                    f"➕ Zayavka linklari: {len(CHANNELS)} ta\n\n"
                    "🔄 Obunangiz qayta tiklandi, /start bosib sinang.")
 
@@ -525,23 +535,29 @@ async def save_poster(code, file_id):
     return True
 
 
+KOD_LINE = re.compile(r"(?i)^\s*kino\s+kod(?:i)?\b|^\s*kod(?:i)?\b")
+
+
 async def register_storage_movie(bot: Bot, m: Message):
-    """Ombor kanaliga tashlangan kino: kod = post raqami. Baza o'chsa ham shu kod bilan topiladi."""
-    code = str(m.message_id)
-    media = m.video or m.document
+    """Ombor kanaliga tashlangan kino. Izohda "Kod 1" bo'lsa shu kod, bo'lmasa post raqami kod bo'ladi."""
     file_id = m.video.file_id if m.video else "doc:" + m.document.file_id
-    lines = (m.caption or "").strip().split("\n", 1)
-    title = (lines[0].strip() or getattr(media, "file_name", None) or "Kino")[:100]
-    info = (lines[1].strip() if len(lines) > 1 else "")[:600]
+    media = m.video or m.document
+    custom = caption_code(m.caption)
+    code = custom or str(m.message_id)
+    rest = [x.strip() for x in (m.caption or "").split("\n") if x.strip() and not KOD_LINE.match(x)]
+    title = (rest[0] if rest else getattr(media, "file_name", None) or "Kino")[:100]
+    info = "\n".join(rest[1:])[:600]
     if await db.fetchval("SELECT 1 FROM movies WHERE code=$1", code):
         return await bot.send_message(
-            ADMIN_ID, f"⚠️ Omborga tushdi, lekin <code>{code}</code> kodi bazada band. "
-                      "Eski kinoni o'chiring yoki shu kinoni qayta tashlang.")
+            ADMIN_ID, f"⚠️ Omborga tushdi, lekin <code>{escape(code)}</code> kodi band. "
+                      "Izohga boshqa kod yozib, kinoni qayta tashlang.")
     await db.execute("INSERT INTO movies VALUES($1,$2,$3,$4)", code, file_id, title, info)
     await do_backup(bot)
+    note = ("" if custom else "\n(Bu kod post raqami: baza butunlay o'chsa ham ishlaydi.)")
     await bot.send_message(
         ADMIN_ID, f"🎬 <b>{escape(title)}</b> omborga saqlandi.\n"
-                  f"🔑 Kino kodi: <code>{code}</code>\n\nAsosiy kanal postiga shu kodni yozing.")
+                  f"🔑 Kino kodi: <code>{escape(code)}</code>{note}\n\n"
+                  "Asosiy kanal postiga shu kodni yozing.")
 
 
 @dp.channel_post(lambda m: STORAGE_ID is not None and m.chat.id == STORAGE_ID, F.video | F.document)

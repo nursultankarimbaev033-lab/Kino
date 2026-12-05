@@ -62,12 +62,16 @@ def parse_channel(v):
     if m:
         return int("-100" + m.group(1))
     if "t.me/+" in v or "joinchat" in v or v.startswith("+"):
-        raise SystemExit("Taklif linkidan kanal ID si aniqlanmaydi. Kanaldagi biror postning linkini "
+        raise ValueError("Taklif linkidan kanal ID si aniqlanmaydi. Kanaldagi biror postning linkini "
                          "(t.me/c/123.../5) yoki -100... ID ni kiriting")
     return "@" + v.rstrip("/").split("/")[-1].lstrip("@")
 
 
-STORAGE_REF = parse_channel(os.getenv("STORAGE_CHANNEL_ID", ""))
+try:
+    STORAGE_REF = parse_channel(os.getenv("STORAGE_CHANNEL_ID", ""))
+except ValueError as e:
+    print("OGOHLANTIRISH, ombor kanali o'chirildi:", e)  # bot to'xtamaydi
+    STORAGE_REF = None
 STORAGE_ID = STORAGE_REF if isinstance(STORAGE_REF, int) else None
 # Render bu manzilni o'zi beradi
 APP_URL = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
